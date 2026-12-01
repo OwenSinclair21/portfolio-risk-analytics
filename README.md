@@ -17,7 +17,21 @@ py -m venv .venv
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-## Next milestone
+## Historical ETF analysis
 
-Retrieve adjusted ETF prices, verify historical coverage, and reproduce
-an asset-level performance summary from a saved snapshot.
+The development snapshot covers 2,258 validated Toronto trading sessions
+during 2014–2022 across VFV.TO, XIC.TO, XEF.TO, XEC.TO, and XBB.TO.
+It contains 2,257 daily adjusted-price returns per ETF. January 2023
+onward is reserved for later evaluation.
+
+The offline report produces asset-level returns, CAGR, annualized
+volatility, covariance and correlation matrices, a correlation heatmap,
+and a chart showing the growth of CAD $100 in each ETF.
+
+To download a snapshot from the project root:
+
+    python -m portfolio_analytics.market_data
+
+To regenerate the report, pass the folder printed by the download:
+
+    python -m portfolio_analytics.report data/snapshots/<snapshot-folder>
