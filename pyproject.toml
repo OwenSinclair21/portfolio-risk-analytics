@@ -13,6 +13,7 @@ dependencies = [
     "yfinance>=0.2.65,<2",
     "exchange-calendars>=4.9,<5",
     "matplotlib>=3.9.2,<4",
+    "scipy>=1.15,<2",
 ]
 
 [project.optional-dependencies]

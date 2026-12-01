@@ -30,6 +30,7 @@ pytest==9.2.0
 python-dateutil==4.0.0
 pytz==2026.6
 requests==2.34.2
+scipy==1.18.1
 soupsieve==4.1.4
 toolz==1.2.0
 typing_extensions==4.16.0
