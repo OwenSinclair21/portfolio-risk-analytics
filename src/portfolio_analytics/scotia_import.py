@@ -1,0 +1,298 @@
+"""Read local Scotia iTRADE transaction exports for one account."""
+
+import argparse
+from collections import Counter
+import csv
+from dataclasses import asdict
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from io import StringIO
+import json
+from pathlib import Path
+import re
+import sys
+
+from portfolio_analytics.ledger import (
+    AccountLedger, AccountScope, CURRENCIES, SourceRow, Transaction, ZERO,
+)
+
+
+COLUMNS = (
+    "Description", "Symbol", "Transaction date", "Settlement date",
+    "Account Currency", "Activity", "Quantity", "Currency of Price",
+    "Price", "Settlement amount",
+)
+ACTIVITIES = {
+    "BUY": ("buy", 1, -1),
+    "SELL": ("sell", -1, 1),
+    "Stock dividend": ("distribution", 0, 1),
+    "Tax": ("tax", 0, -1),
+    "Deposit": ("deposit", 0, 1),
+    "Withdraw": ("withdrawal", 0, -1),
+}
+
+
+def _decimal(value: str) -> Decimal:
+    if not re.fullmatch(r"[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?", value):
+        raise ValueError("Invalid decimal field.")
+    return Decimal(value.replace(",", ""))
+
+
+def _date(value: str) -> date:
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError("Expected dates in YYYY-MM-DD format.")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValueError("Invalid calendar date.") from None
+
+
+def _parse_row(values: list[str], line: int) -> Transaction:
+    if len(values) != len(COLUMNS):
+        raise ValueError("Unexpected column count.")
+    row = dict(zip(COLUMNS, (value.strip() for value in values)))
+    activity = row["Activity"]
+    if activity not in ACTIVITIES:
+        raise ValueError("Unsupported activity. Review the source row.")
+    event, quantity_sign, cash_sign = ACTIVITIES[activity]
+    transaction_date = _date(row["Transaction date"])
+    settlement_date = _date(row["Settlement date"])
+    if settlement_date < transaction_date:
+        raise ValueError("Settlement precedes the transaction date.")
+    account_currency = row["Account Currency"]
+    price_currency = row["Currency of Price"]
+    if account_currency not in CURRENCIES or price_currency not in CURRENCIES:
+        raise ValueError("Unsupported currency.")
+
+    symbol = row["Symbol"] or None
+    quantity = _decimal(row["Quantity"])
+    unit_price = _decimal(row["Price"])
+    settlement = _decimal(row["Settlement amount"])
+    if quantity.compare(ZERO) != quantity_sign or settlement.compare(ZERO) != cash_sign:
+        raise ValueError("Unexpected quantity or settlement sign for the activity.")
+    if quantity_sign and (symbol is None or unit_price <= ZERO):
+        raise ValueError("A trade requires a symbol and positive price.")
+    if not quantity_sign and unit_price != ZERO:
+        raise ValueError("Expected a zero price for cash activity.")
+    return Transaction(
+        event, symbol, transaction_date, settlement_date, account_currency,
+        price_currency, quantity, unit_price, settlement, row["Description"], line,
+    )
+
+
+def _parse_export(payload: bytes) -> list[Transaction]:
+    reader = csv.reader(StringIO(payload.decode("utf-8-sig"), newline=""), strict=True)
+    transactions = []
+    try:
+        header = next(reader, [])
+        if tuple(field.strip() for field in header) != COLUMNS:
+            raise ValueError("Unexpected Scotia transaction CSV header.")
+        for values in reader:
+            if values:
+                transactions.append(_parse_row(values, reader.line_num))
+    except (ValueError, InvalidOperation, csv.Error) as error:
+        raise ValueError(f"CSV line {reader.line_num}: {error}") from None
+    if not transactions:
+        raise ValueError("The export contains no transactions.")
+    return transactions
+
+
+def read_position_quantities(path: Path) -> dict[str, Decimal]:
+    """Read a position-only CSV with one quantity per broker symbol."""
+    positions = {}
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        reader = csv.reader(source, strict=True)
+        try:
+            header = [column.strip() for column in next(reader, [])]
+            if len(set(header)) != len(header) or not {"Symbol", "Quantity"} <= set(header):
+                raise ValueError("Expected unique headers including Symbol and Quantity.")
+            for values in reader:
+                if not values:
+                    continue
+                if len(values) != len(header):
+                    raise ValueError("Unexpected position column count.")
+                row = dict(zip(header, (value.strip() for value in values)))
+                if row.get("Asset class", "").casefold() in {"cash", "cash equivalents"}:
+                    raise ValueError("Supply a positions-only reference without cash rows.")
+                symbol = row["Symbol"]
+                if not symbol or symbol in positions:
+                    raise ValueError("Position symbols must be nonblank and unique.")
+                positions[symbol] = _decimal(row["Quantity"])
+        except (ValueError, InvalidOperation, csv.Error) as error:
+            raise ValueError(f"Positions CSV line {reader.line_num}: {error}") from None
+    return positions
+
+
+class ScotiaAdapter:
+    broker = "scotia_itrade"
+    parse = staticmethod(_parse_export)
+
+
+class ScotiaLedger(AccountLedger):
+    """Convenience entry point for a local Scotia account."""
+
+    def __init__(self, owner: str = "local", account: str = "local") -> None:
+        super().__init__(AccountScope(owner, ScotiaAdapter.broker, account))
+
+    def import_csv(self, path: Path) -> int:
+        return self.import_export(path, self.scope, ScotiaAdapter())
+
+
+def _cash_amounts(entries: list[str]) -> dict[str, Decimal]:
+    amounts = {}
+    for entry in entries:
+        currency, separator, value = entry.partition("=")
+        if not separator or currency not in CURRENCIES or currency in amounts:
+            raise ValueError("Specify each cash currency once, e.g. CAD=100.00 or USD=0.")
+        amounts[currency] = _decimal(value)
+    return amounts
+
+
+def _select_sources(labels: list[str], sources: list[SourceRow]) -> set[SourceRow]:
+    selected = set()
+    for label in labels:
+        file, _, line = label.rpartition(":")
+        matches = [
+            source for source in sources
+            if file in (source.filename, source.file_digest) and str(source.line) == line
+        ]
+        if len(matches) != 1:
+            raise ValueError("Expected one candidate per FILE:LINE. Use DIGEST:LINE for ambiguous names.")
+        selected.add(matches[0])
+    return selected
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("csv", nargs="+", type=Path, help="Exports from the same account")
+    parser.add_argument("--owner", default="local", help="Local owner label for these exports")
+    parser.add_argument("--account", default="local", help="Local brokerage account label")
+    parser.add_argument("--keep-row", action="append", default=[], metavar="FILE:LINE")
+    parser.add_argument("--exclude-row", action="append", default=[], metavar="FILE:LINE")
+    parser.add_argument("--as-of", type=_date, help="Inclusive YYYY-MM-DD cutoff")
+    parser.add_argument("--trade-settlements", action="store_true",
+                        help="Explain each settled buy and sell, with source file and line.")
+    basis = parser.add_mutually_exclusive_group()
+    basis.add_argument("--settled-positions", action="store_true")
+    basis.add_argument("--trade-date-positions", action="store_true")
+    parser.add_argument("--positions-reference", type=Path)
+    opening = parser.add_mutually_exclusive_group()
+    opening.add_argument("--opening-positions", type=Path)
+    opening.add_argument("--assume-zero-opening", action="store_true")
+    parser.add_argument("--opening-cash", action="append", default=[], metavar="CCY=AMOUNT",
+                        help="Cash immediately before the imported history. Repeat per currency.")
+    parser.add_argument("--observed-cash", action="append", default=[], metavar="CCY=AMOUNT",
+                        help="Cash seen in the account on --observed-on. Repeat per currency.")
+    parser.add_argument("--observed-on", type=_date, help="Date of the cash observation")
+    args = parser.parse_args()
+    if bool(args.observed_cash) != bool(args.observed_on):
+        parser.error("Use --observed-cash and --observed-on together.")
+    try:
+        opening_cash = _cash_amounts(args.opening_cash)
+        observed_cash = _cash_amounts(args.observed_cash)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.positions_reference:
+        if args.as_of is None or not (args.settled_positions or args.trade_date_positions):
+            parser.error("A positions reference requires --as-of and an explicit position basis.")
+        if not (args.opening_positions or args.assume_zero_opening):
+            parser.error("Use --opening-positions or --assume-zero-opening.")
+    elif args.opening_positions or args.assume_zero_opening:
+        parser.error("Opening positions options require --positions-reference.")
+    try:
+        ledger = ScotiaLedger(owner=args.owner, account=args.account)
+        for path in args.csv:
+            ledger.import_csv(path)
+    except (OSError, ValueError) as error:
+        parser.exit(2, f"Import failed: {error}\n")
+    as_of = args.as_of or max(row.settlement_date for row in ledger.transactions)
+    overlaps = ledger.overlap_groups()
+    review = None
+    if args.keep_row or args.exclude_row:
+        sources = [source for group in overlaps.values() for source in group]
+        try:
+            keep = _select_sources(args.keep_row, sources)
+            exclude = _select_sources(args.exclude_row, sources)
+            ledger.resolve_overlaps(ledger.scope, keep=keep, exclude=exclude)
+        except ValueError as error:
+            parser.error(str(error))
+        review = {
+            "kept": [asdict(source) for source in sources if source in keep],
+            "excluded": [asdict(source) for source in sources if source in exclude],
+        }
+    elif overlaps:
+        groups = []
+        for row, sources in overlaps.items():
+            event = asdict(row)
+            del event["description"], event["source_line"]
+            groups.append({"transaction": event, "sources": [asdict(source) for source in sources]})
+        print(json.dumps({
+            "status": "review_required", "scope": asdict(ledger.scope), "groups": groups,
+        }, default=str, indent=2), file=sys.stderr)
+        parser.exit(2)
+    cash = ledger.cash_summary(as_of, opening=opening_cash)
+    report = {
+        "scope": asdict(ledger.scope),
+        "as_of": as_of,
+        "rows_imported": len(ledger.transactions),
+        "position_basis": "settlement_date" if args.settled_positions else "transaction_date",
+        "net_position_changes": ledger.position_changes(as_of, settled=args.settled_positions),
+        "cash_currency_basis": "provisional_account_currency",
+        "settled_cash": {
+            currency: asdict(summary)
+            for currency, summary in cash.items()
+        },
+    }
+    if args.trade_settlements:
+        trades = ledger.trade_settlements(as_of)
+        report["trade_settlements"] = {
+            "exact_same_currency": sum(t.settlement_minus_principal == ZERO for t in trades),
+            "different_same_currency": sum(
+                t.settlement_minus_principal is not None and t.settlement_minus_principal != ZERO
+                for t in trades
+            ),
+            "cross_currency": sum(t.price_currency != t.settlement_currency for t in trades),
+            "commission_status": "unverified",
+            "fx_markup_status": "unverified",
+            "trades": [asdict(trade) for trade in trades],
+        }
+    if review is not None:
+        report["overlap_review"] = review
+        report["rows_counted"] = len(ledger.transactions) - len(review["excluded"])
+    if observed_cash:
+        observations = {}
+        for currency, amount in observed_cash.items():
+            ending = cash[currency].calculated_ending
+            observations[currency] = {
+                "observed_amount": amount,
+                "calculated_minus_observed": None if ending is None else ending - amount,
+            }
+        report["cash_observation"] = {
+            "observed_on": args.observed_on,
+            "ledger_as_of": as_of,
+            "same_date": args.observed_on == as_of,
+            "currencies": observations,
+        }
+    if args.positions_reference:
+        try:
+            reference = read_position_quantities(args.positions_reference)
+            opening_positions = (
+                read_position_quantities(args.opening_positions) if args.opening_positions else {}
+            )
+            comparisons = ledger.reconcile_positions(
+                reference, as_of, opening=opening_positions, settled=args.settled_positions,
+            )
+        except (OSError, ValueError) as error:
+            parser.exit(2, f"Reconciliation failed: {error}\n")
+        report["positions_reconciliation"] = {
+            "opening_basis": "provided_positions" if args.opening_positions else "assumed_zero",
+            "account_scope": "user_supplied_unverified",
+            "symbol_basis": "broker_symbol",
+            "counts": dict(Counter(row.status for row in comparisons)),
+            "positions": [asdict(row) for row in comparisons],
+        }
+    print(json.dumps(report, default=str, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,3 @@
+Description,Symbol,Transaction date,Settlement date,Account Currency,Activity,Quantity,Currency of Price,Price,Settlement amount
+Synthetic fill in later export,DEMO,2024-01-03,2024-01-04,CAD,BUY,2,CAD,10,-20
+Synthetic distribution,DEMO,2024-01-12,2024-01-12,CAD,Stock dividend,0,CAD,0,1

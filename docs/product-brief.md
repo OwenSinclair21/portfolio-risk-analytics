@@ -1,0 +1,32 @@
+# Portfolio Intelligence Platform
+
+Build a read-only investment analytics platform on the existing Python project, starting with a personal Scotia iTRADE TFSA. Help investors understand what they own, how their investments performed, where risk is concentrated, and how hypothetical allocations would change historical outcomes.
+
+## Working today
+
+- Validated Toronto trading sessions and adjusted ETF prices, daily returns, and offline asset, covariance, and correlation reports.
+- Equal-weight and constrained minimum-variance allocation, monthly walk-forward backtests, trading costs, volatility, drawdown, and performance reports. The development evaluation covers 2017–2022. January 2023 onward is reserved for holdout evaluation. Commit `296df15` is the audited 21-test baseline.
+- The Scotia importer normalizes transactions and reconciles quantities against dated holdings exports. It also compares reconstructed settled cash against a dated user observation in each supplied currency. The TFSA holdings comparison and CAD observation matched. USD ending cash is unverified. See [import discovery](scotia-itrade-import-discovery.md) for the field map and reconciliation method.
+
+- Imports use one in-memory ledger per owner, broker and account. The Scotia adapter translates its CSV fields into normalized transactions. The shared ledger retains source rows for ambiguous fills and withholds derived balances until review. A future broker adapter can use the same accounting tests.
+- Settled cash reports explain each currency's movement by activity and show net deposits after withdrawals. Reconstructed balances use an explicit opening amount. Investment performance and cost-basis calculations remain planned.
+- Trade settlement reports trace each reviewed buy or sell to its source row. They measure same-currency differences and cross-currency implied conversion rates. Commissions and FX markups remain unverified.
+
+## Portfolio X-Ray
+
+The main differentiator is company, sector, and country exposure across direct holdings and nested ETFs. Resolve securities to stable identifiers and source dated constituent snapshots from issuers where coverage and licensing permit. Multiply the portfolio weight by each constituent weight along a path, then sum contributions by underlying company. A 20% portfolio allocation through a fund that holds 50% in a second fund with 10% in a company contributes 1 percentage point to that company. Preserve each path, its component weights, source dates, and unresolved exposure. Detect cycles and count each allocation once.
+
+Roll up by a consistent sector taxonomy and specify the country basis, such as company domicile. Listing venue and revenue geography answer different questions. Compute weighted ETF overlap as `sum(min(weight_A[i], weight_B[i]))` across resolved underlying securities using each fund's original weight basis. Show the shared holdings behind the score and disclose missing coverage. Keep unresolved weight visible.
+
+## Planned architecture and roadmap
+
+Keep broker adapters, accounting, market and constituent data, and deterministic analytics in separate Python modules. Reuse the optimizer and backtester. The proposed web stack is FastAPI, PostgreSQL, and React with TypeScript. Both the dashboard and the eventual AI analyst should consume the same validated calculations and receive structured results with dates, sources, assumptions, and coverage.
+
+1. **Brokerage accounting.** Validate overlapping exports and opening balances against dated statements. Reconcile positions and CAD/USD cash, then add proven support for FX legs, fees, reinvestments, and corporate actions.
+2. **Personal dashboard.** Show holdings, CAD valuations, allocation, performance, and risk. Track external contributions separately from investment returns. Add time-weighted and money-weighted returns, attribution, and benchmarks as the history supports them.
+3. **Portfolio X-Ray.** Normalize dated fund constituents, test nested paths and unresolved weights, and build exposure drill-downs and the weighted overlap explorer.
+4. **Optimization.** Expose the existing calculations for scenario comparisons with clear historical assumptions and transaction costs. Keep hypothetical results distinct from actual account performance.
+5. **AI analyst.** Let the model select read-only tools and explain validated results. Evaluate tool selection and grounding, show data gaps and freshness, and keep the dashboard usable independently. Treat imported content as data and keep trade execution outside the product scope.
+6. **Secure deployment.** Add managed authentication, private uploads, account isolation, and data deletion before external users supply records. Expand to more brokerages through separate adapters after the single-user workflow is reliable.
+
+The supplied mockups illustrate the visual direction and example interactions. Use navy navigation, light content areas, green and teal accents, charts, and expandable contribution paths. Their figures are illustrative and the layouts are flexible. Keep actual brokerage records outside Git and use synthetic tests.

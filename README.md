@@ -3,6 +3,9 @@
 A Python project for comparing portfolio allocation strategies across
 Canadian-listed ETFs using historical market data.
 
+See the [Portfolio Intelligence Platform product brief](docs/product-brief.md)
+for the current capabilities, architecture, and roadmap.
+
 ## Implemented
 
 - Validate an adjusted-price table against expected trading sessions.
@@ -16,6 +19,117 @@ py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m pytest -v
 ```
+
+## Preview a local Scotia iTRADE export
+
+```powershell
+.\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import "C:\path\to\transaction_history.csv"
+```
+
+The command reads the export locally and prints net traded units and reported
+settled cash movements. Cash balances are unverified without statement data.
+Use `--as-of YYYY-MM-DD` for an inclusive cutoff or `--settled-positions` to
+group units by settlement date. With multiple exports, supply files from one
+account. Exact file replays are skipped during the run. Potential overlaps
+require review before the CLI prints totals. Keep real exports outside the repo.
+
+### Review overlapping account exports
+
+Run the importer on two synthetic exports from a single account:
+
+```powershell
+.\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import .\tests\fixtures\overlap\earlier.csv .\tests\fixtures\overlap\later.csv --owner sample --account tfsa
+```
+
+The example reports three source rows for the same two-unit buy. It prints the
+structured review to standard error and exits with code 2. Each occurrence has
+a filename, file digest and CSV line. An exact file replay is skipped within one
+ledger. Different fills can have the same price, quantity, and settlement amount.
+Unresolved groups block cash and position calculations.
+
+In this synthetic example, the two rows in the earlier export are genuine fills.
+The row in the later export repeats one of them. Apply that review for this run:
+
+```powershell
+.\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import .\tests\fixtures\overlap\earlier.csv .\tests\fixtures\overlap\later.csv --owner sample --account tfsa --keep-row earlier.csv:3 --keep-row earlier.csv:4 --exclude-row later.csv:2 --opening-cash CAD=0
+```
+
+This counts four units and CAD 961 in ending cash. The result lists every
+reviewed source row, including the excluded one. For saved commands use
+`DIGEST:LINE` from the review output to bind a decision to specific file
+contents. Each new run starts with a fresh ledger.
+
+The broker adapter reads the export and the shared ledger calculates positions
+and settled cash. The caller assigns the local owner and account labels because
+the Scotia CSV does not identify the account. Hosted authorization will need to
+establish ownership before calling this backend.
+
+### Compare holdings against an account-details export
+
+Add `--positions-reference "C:\path\to\positions.csv"` and pass the reference's
+inclusive `--as-of YYYY-MM-DD`. Specify `--trade-date-positions` for executed
+positions or `--settled-positions` for settled positions. Pass
+`--opening-positions "C:\path\to\opening.csv"` for quantities immediately
+before the imported history, or `--assume-zero-opening` for an exploratory run.
+Both positions files require unique `Symbol` and `Quantity` columns and one row
+per symbol. Use exports for the same account and subaccounts.
+
+The comparison reports calculated minus reference units and flags missing
+symbols on either side. Cash appears separately and needs dated cash
+statements for verification. The comparison reads files locally and prints
+results to the terminal.
+
+### Compare cash with a dated account observation
+
+For example, with synthetic balances:
+
+```powershell
+.\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import "C:\path\to\transaction_history.csv" --as-of 2024-01-11 --opening-cash CAD=0 --observed-cash CAD=806.00 --observed-on 2024-01-12
+```
+
+The importer adds settled movements through the inclusive cutoff to the
+supplied opening cash. The observation reports calculated minus observed cash
+and shows both dates. Repeat the cash options for USD when you have USD data.
+A missing opening balance leaves that currency's difference unknown.
+
+### What changed the cash balance?
+
+For each posting currency, `settled_cash` includes `movement_by_activity`.
+It sums the signed settlement amounts for each activity through the cutoff,
+using the rows retained after overlap review. For example, the synthetic
+review above yields a CAD 1,000 deposit, CAD 40 spent on buys, and a CAD 1
+distribution. These postings explain CAD 961 of net cash movement.
+
+`net_deposits` is the subtotal of deposits plus signed withdrawals. Adding
+it to the activity breakdown would count those flows twice. A sale contributes
+its full settlement proceeds to cash. Measuring its profit also requires the
+cost of the units sold. A currency with no settled postings has an empty
+breakdown and a null movement total. Offsetting postings can produce a known
+zero movement.
+
+### How did each trade settle?
+
+Add `--trade-settlements` to the importer command. The report includes buys
+and sells settled on or before `--as-of`, using the same reviewed rows as the
+cash ledger. Each trade links back to a source filename, file digest, and CSV line.
+
+```powershell
+$report = .\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import "$env:USERPROFILE\Downloads\transaction_history.csv" --account tfsa --as-of 2026-12-02 --trade-settlements | ConvertFrom-Json
+$report.trade_settlements | Select-Object exact_same_currency, different_same_currency, cross_currency
+$report.trade_settlements.trades | Where-Object { $_.price_currency -ne $_.settlement_currency } | Select-Object -First 1 | Format-List
+```
+
+The signed principal is `-quantity × unit price` in the price currency. For a
+same-currency trade, the report subtracts this principal from the signed cash
+posting and preserves fractional cents. A negative difference means a larger
+debit on a buy or a smaller credit on a sale. A difference alone does not
+identify its cause.
+
+For a cross-currency trade, divide the signed settlement by the signed
+principal. For example, buying two units at USD 50 and settling for −CAD 135
+implies 1.35 CAD per USD. Only the reported CAD debit enters the cash ledger.
+The ratio includes any embedded costs. Verifying individual fees or an FX
+markup requires additional evidence.
 
 ## Historical ETF analysis
 

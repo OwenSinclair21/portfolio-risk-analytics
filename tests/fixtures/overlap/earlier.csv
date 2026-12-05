@@ -1,0 +1,4 @@
+Description,Symbol,Transaction date,Settlement date,Account Currency,Activity,Quantity,Currency of Price,Price,Settlement amount
+Synthetic funding,,2024-01-02,2024-01-02,CAD,Deposit,0,CAD,0,1000
+Synthetic fill A,DEMO,2024-01-03,2024-01-04,CAD,BUY,2,CAD,10,-20
+Synthetic fill B,DEMO,2024-01-03,2024-01-04,CAD,BUY,2,CAD,10,-20
