@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import sys
 
+from portfolio_analytics.distributions import distribution_report
 from portfolio_analytics.ledger import (
     AccountLedger, AccountScope, CURRENCIES, SourceRow, Transaction, ZERO,
 )
@@ -172,6 +173,8 @@ def main() -> None:
     parser.add_argument("--as-of", type=_date, help="Inclusive YYYY-MM-DD cutoff")
     parser.add_argument("--trade-settlements", action="store_true",
                         help="Explain each settled buy and sell, with source file and line.")
+    parser.add_argument("--distributions", action="store_true",
+                        help="Show settled distribution and tax postings by holding and currency.")
     basis = parser.add_mutually_exclusive_group()
     basis.add_argument("--settled-positions", action="store_true")
     basis.add_argument("--trade-date-positions", action="store_true")
@@ -243,6 +246,8 @@ def main() -> None:
             for currency, summary in cash.items()
         },
     }
+    if args.distributions:
+        report["distributions"] = [asdict(holding) for holding in distribution_report(ledger, as_of)]
     if args.trade_settlements:
         trades = ledger.trade_settlements(as_of)
         report["trade_settlements"] = {

@@ -153,7 +153,8 @@ class AccountLedger:
             raise ValueError("Keep at least one occurrence of each candidate transaction.")
         self._review = {source: source in keep for source in candidates}
 
-    def _accounting_rows(self) -> Iterator[tuple[SourceRow, Transaction]]:
+    def reviewed_rows(self) -> Iterator[tuple[SourceRow, Transaction]]:
+        """Yield source references and retained events for this account's reports."""
         if not self._review and self.duplicate_candidate_groups:
             raise ValueError("Review possible duplicate transactions before calculating totals.")
         for digest, (name, batch) in self._batches.items():
@@ -165,7 +166,7 @@ class AccountLedger:
     def trade_settlements(self, as_of: date) -> list[TradeSettlement]:
         """Explain the reported cash posting for each reviewed trade settled by as_of."""
         trades = []
-        for source, row in self._accounting_rows():
+        for source, row in self.reviewed_rows():
             if row.event_type not in {"buy", "sell"} or row.settlement_date > as_of:
                 continue
             # Positive units bought use cash. Negative units sold release cash.
@@ -193,7 +194,7 @@ class AccountLedger:
     ) -> dict[str, Decimal]:
         """Return net traded units by raw symbol through the inclusive cutoff."""
         changes = defaultdict(Decimal)
-        for _, row in self._accounting_rows():
+        for _, row in self.reviewed_rows():
             effective_date = row.settlement_date if settled else row.transaction_date
             if row.symbol and row.quantity and effective_date <= as_of:
                 changes[row.symbol] += row.quantity
@@ -242,7 +243,7 @@ class AccountLedger:
         opening = opening or {}
         statement = statement or {}
         by_currency = {currency: defaultdict(Decimal) for currency in CURRENCIES}
-        for _, row in self._accounting_rows():
+        for _, row in self.reviewed_rows():
             if row.settlement_date <= as_of:
                 by_currency[row.account_currency][row.event_type] += row.settlement_amount
 

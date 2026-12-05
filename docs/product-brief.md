@@ -11,6 +11,7 @@ Build a read-only investment analytics platform on the existing Python project, 
 - Imports use one in-memory ledger per owner, broker and account. The Scotia adapter translates its CSV fields into normalized transactions. The shared ledger retains source rows for ambiguous fills and withholds derived balances until review. A future broker adapter can use the same accounting tests.
 - Settled cash reports explain each currency's movement by activity and show net deposits after withdrawals. Reconstructed balances use an explicit opening amount. Investment performance and cost-basis calculations remain planned.
 - Trade settlement reports trace each reviewed buy or sell to its source row. They measure same-currency differences and cross-currency implied conversion rates. Commissions and FX markups remain unverified.
+- Distribution reports show posted distribution and tax cash by holding and currency, with source rows for candidate pairs, ambiguous groups, and unpaired activity. A historical FX series is planned before combining currencies for historical CAD valuations and returns.
 
 ## Portfolio X-Ray
 

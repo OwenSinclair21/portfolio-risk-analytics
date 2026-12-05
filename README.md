@@ -131,6 +131,32 @@ implies 1.35 CAD per USD. Only the reported CAD debit enters the cash ledger.
 The ratio includes any embedded costs. Verifying individual fees or an FX
 markup requires additional evidence.
 
+### What cash distributions did each holding pay?
+
+Use the distribution report for a single account through an inclusive
+settlement date. The table includes holdings with income activity during
+the imported history, including positions subsequently sold.
+
+```powershell
+$report = .\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import "$env:USERPROFILE\Downloads\transaction_history.csv" --account tfsa --as-of 2026-12-02 --distributions | ConvertFrom-Json
+$report.distributions | Format-Table symbol, posting_currency, distribution_cash, tax_cash, posted_net_cash
+$report.distributions.days | Where-Object association -eq 'candidate_pair' | Select-Object -First 1 | ConvertTo-Json -Depth 5
+```
+
+The ledger sums signed cash postings by reported symbol and posting currency.
+A synthetic distribution of CAD 8.50 and a tax debit of CAD 1.25 on that
+symbol produce CAD 7.25 of net posted cash. Each activity keeps its original
+file, line, amount and dates. The totals are available even when the
+relationship between individual payments is uncertain.
+
+On a given settlement date, exactly one distribution and one tax posting
+for the same identified holding and currency form a `candidate_pair`.
+Multiple possible links are `ambiguous`. Other groups are marked
+`distribution_only`, `unmatched_tax`, or `missing_symbol`. A missing
+symbol appears as null. Zero tax cash indicates zero in the included tax
+postings. These figures describe posted cash and do not establish a tax
+classification or withholding rate.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions
