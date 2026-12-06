@@ -259,7 +259,7 @@ class AccountLedger:
             if currency in opening:
                 calculated = opening[currency] + (movement if movement is not None else ZERO)
             difference = None
-            status = "unverified"
+            status = "statement_only" if reported is not None else "unverified"
             if calculated is not None and reported is not None:
                 difference = calculated - reported
                 status = "statement_match" if difference == ZERO else "statement_mismatch"

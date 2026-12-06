@@ -29,6 +29,7 @@ def value_settled_snapshot(
     """Value normalized inputs from one account, one cutoff and one settled basis."""
     amounts = [(p.currency, p.market_value) for p in positions.values()]
     amounts.extend((currency, cash[currency].calculated_ending) for currency in CURRENCIES)
+    amounts.extend((currency, cash[currency].statement_ending) for currency in CURRENCIES)
     if any(currency not in CURRENCIES for currency, _ in amounts):
         raise ValueError("Expected a reported CAD or USD denomination for each amount.")
     fx_required = any(
@@ -48,8 +49,6 @@ def value_settled_snapshot(
     issues = []
     if any(row.status != "match" for row in comparisons):
         issues.append("position_quantities_unreconciled")
-    if fx_required and rate is None:
-        issues.append("missing_dated_usd_cad_rate")
 
     holdings = {}
     priced = []
@@ -58,11 +57,15 @@ def value_settled_snapshot(
         holdings[symbol] = {**asdict(position), "value_cad": cad}
         if position.market_value is None:
             issues.append(f"missing_market_value:{symbol}")
+        elif cad is None and "missing_dated_usd_cad_rate" not in issues:
+            issues.append("missing_dated_usd_cad_rate")
         if cad is not None:
             priced.append(cad)
     holdings_cad = sum(priced, ZERO) if len(priced) == len(positions) else None
 
     cash_rows = {}
+    snapshot_rows = {}
+    snapshot_issues = issues.copy()
     valued = list(priced)
     for currency in CURRENCIES:
         summary = cash[currency]
@@ -71,16 +74,41 @@ def value_settled_snapshot(
         cash_rows[currency] = {
             "calculated_ending": balance, "value_cad": cad, "statement_status": summary.status,
         }
-        if balance is None:
-            issues.append(f"missing_cash_balance:{currency}")
-        elif summary.status == "statement_mismatch" or (
-            currency in same_day_observed_cash and same_day_observed_cash[currency] != balance
-        ):
-            issues.append(f"cash_discrepancy:{currency}")
         if cad is not None:
             valued.append(cad)
 
+        reported = summary.statement_ending
+        selected = reported if reported is not None else balance
+        selected_cad = in_cad(selected, currency)
+        source = "statement" if reported is not None else "calculated"
+        snapshot_rows[currency] = {
+            "amount": selected, "source": source if selected is not None else "unknown",
+            "value_cad": selected_cad, "reconciliation_status": summary.status,
+        }
+        for amount, value, problems in (
+            (balance, cad, issues), (selected, selected_cad, snapshot_issues),
+        ):
+            if amount is None:
+                problems.append(f"missing_cash_balance:{currency}")
+            elif value is None and "missing_dated_usd_cad_rate" not in problems:
+                problems.append("missing_dated_usd_cad_rate")
+            if amount is not None and currency in same_day_observed_cash:
+                if amount != same_day_observed_cash[currency]:
+                    problems.append(f"cash_discrepancy:{currency}")
+        if summary.status == "statement_mismatch" and f"cash_discrepancy:{currency}" not in issues:
+            issues.append(f"cash_discrepancy:{currency}")
+
     subtotal = sum(valued, ZERO) if valued else None
+    cash_sources = {row["source"] for row in snapshot_rows.values()}
+    if "unknown" in cash_sources:
+        cash_basis = "incomplete"
+    elif len(cash_sources) == 1:
+        cash_basis = next(iter(cash_sources))
+    else:
+        cash_basis = "statement_and_calculated"
+    snapshot_total = None
+    if not snapshot_issues:
+        snapshot_total = holdings_cad + sum(row["value_cad"] for row in snapshot_rows.values())
     return {
         "as_of": as_of, "basis": "reported_holdings_and_calculated_settled_cash",
         "holdings": holdings, "cash": cash_rows,
@@ -88,4 +116,8 @@ def value_settled_snapshot(
         "reported_holdings_cad": holdings_cad, "valued_items_subtotal_cad": subtotal,
         "calculated_account_value_cad": None if issues else subtotal,
         "status": "incomplete" if issues else "calculated", "issues": issues,
+        "account_snapshot": {
+            "value_cad": snapshot_total, "cash_basis": cash_basis, "cash": snapshot_rows,
+            "issues": snapshot_issues,
+        },
     }

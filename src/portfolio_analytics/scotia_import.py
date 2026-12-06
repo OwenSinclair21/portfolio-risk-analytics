@@ -18,6 +18,7 @@ from portfolio_analytics.fx import DEFAULT_DB, lookup_rate
 from portfolio_analytics.ledger import (
     AccountLedger, AccountScope, CURRENCIES, SourceRow, Transaction, ZERO,
 )
+from portfolio_analytics.statements import read_cash_statement
 from portfolio_analytics.valuation import ReportedPosition, value_settled_snapshot
 
 
@@ -212,11 +213,15 @@ def main() -> None:
     parser.add_argument("--observed-cash", action="append", default=[], metavar="CCY=AMOUNT",
                         help="Cash seen in the account on --observed-on. Repeat per currency.")
     parser.add_argument("--observed-on", type=_date, help="Date of the cash observation")
+    parser.add_argument("--cash-statement", type=Path,
+                        help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
     if args.valuation and not (args.positions_reference and args.settled_positions):
         parser.error("--valuation requires --positions-reference and --settled-positions.")
     if bool(args.observed_cash) != bool(args.observed_on):
         parser.error("Use --observed-cash and --observed-on together.")
+    if args.cash_statement and args.as_of is None:
+        parser.error("--cash-statement requires an explicit --as-of date.")
     try:
         opening_cash = _cash_amounts(args.opening_cash)
         observed_cash = _cash_amounts(args.observed_cash)
@@ -231,6 +236,10 @@ def main() -> None:
         parser.error("Opening positions options require --positions-reference.")
     try:
         ledger = ScotiaLedger(owner=args.owner, account=args.account)
+        statement = (
+            read_cash_statement(args.cash_statement, ledger.scope, args.as_of)
+            if args.cash_statement else None
+        )
         for path in args.csv:
             ledger.import_csv(path)
     except (OSError, ValueError) as error:
@@ -260,7 +269,9 @@ def main() -> None:
             "status": "review_required", "scope": asdict(ledger.scope), "groups": groups,
         }, default=str, indent=2), file=sys.stderr)
         parser.exit(2)
-    cash = ledger.cash_summary(as_of, opening=opening_cash)
+    cash = ledger.cash_summary(
+        as_of, opening=opening_cash, statement=statement.balances if statement else None,
+    )
     report = {
         "scope": asdict(ledger.scope),
         "as_of": as_of,
@@ -273,6 +284,8 @@ def main() -> None:
             for currency, summary in cash.items()
         },
     }
+    if statement:
+        report["cash_statement"] = {"source": "user_transcribed_statement", **asdict(statement)}
     if args.distributions:
         report["distributions"] = [asdict(holding) for holding in distribution_report(ledger, as_of)]
     if args.trade_settlements:

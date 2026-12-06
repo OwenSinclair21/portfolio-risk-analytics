@@ -207,6 +207,37 @@ A calculated value retains each currency's statement-verification status.
 Use `--opening-cash USD=0` only when zero is established at the opening date.
 Comparing this snapshot with deposits alone does not measure investment return.
 
+### Compare statement cash with reconstructed cash
+
+Copy the settled balances from one dated statement into a private CSV outside
+the repository. Use the same owner and account labels as the import. The
+synthetic [cash reference](tests/fixtures/statement/cash.csv) shows the six
+columns. Include a zero only when the statement explicitly reports zero.
+Omit a currency when its balance is unknown. The importer checks every row's
+owner, broker, account and date before using the amounts.
+
+```powershell
+$sample = '.\tests\fixtures\statement'
+$r = .\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import "$sample\transactions.csv" --owner demo --account tfsa --as-of 2024-01-08 --cash-statement "$sample\cash.csv" --opening-cash CAD=0 --positions-reference "$sample\positions.csv" --assume-zero-opening --settled-positions --valuation | ConvertFrom-Json
+$r.settled_cash.USD
+$r.valuation.account_snapshot
+```
+
+Here the statement supplies USD 0 and the USD opening balance is unknown.
+The dated account snapshot totals CAD 10,000. USD reconciliation reads
+`statement_only`, with a null calculated USD ending and a null difference.
+For a cash-only comparison, the transaction file, account labels, cutoff and
+`--cash-statement` are sufficient. Supply known opening cash to calculate differences.
+
+The snapshot uses statement cash wherever supplied and calculated cash for
+other currencies. Each cash line identifies its source. The importer records
+the local transcription's filename and row numbers for that run. It compares
+the original ledger ending against the statement in the native currency,
+including any difference. A statement mismatch withholds the calculated
+account total and leaves the statement amount available for the snapshot.
+Both totals require matched quantities, valued holdings, sufficient cash
+coverage and consistent same-day observations for the amounts they use.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions
