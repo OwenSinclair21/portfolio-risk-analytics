@@ -157,6 +157,25 @@ symbol appears as null. Zero tax cash indicates zero in the included tax
 postings. These figures describe posted cash and do not establish a tax
 classification or withholding rate.
 
+## Historical USD/CAD market data
+
+Backfill a range, then look up a valuation date offline from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe -m portfolio_analytics.fx sync --start 2026-01-01 --end 2026-12-04
+.\.venv\Scripts\python.exe -m portfolio_analytics.fx show 2026-12-02
+```
+
+To update one publication day, run `sync --start YYYY-MM-DD`. Both endpoints
+of a range are inclusive. The local SQLite store under `data/fx/` contains
+public rates and retrieval timestamps. Repeating a range skips unchanged rates
+and preserves earlier revisions if the provider changes a value. Lookup uses
+the latest stored revision for the exact date. A weekend or missing observation
+returns an explicit missing result. This series supports retrospective daily
+valuations. Historical simulations would also need a publication-time policy.
+Rates are indicative business-day averages in CAD per USD.
+[Bank of Canada daily exchange rates](https://www.bankofcanada.ca/rates/exchange/daily-exchange-rates/)
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions
