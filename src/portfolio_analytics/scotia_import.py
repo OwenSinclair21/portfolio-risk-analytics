@@ -10,12 +10,15 @@ from io import StringIO
 import json
 from pathlib import Path
 import re
+import sqlite3
 import sys
 
 from portfolio_analytics.distributions import distribution_report
+from portfolio_analytics.fx import DEFAULT_DB, lookup_rate
 from portfolio_analytics.ledger import (
     AccountLedger, AccountScope, CURRENCIES, SourceRow, Transaction, ZERO,
 )
+from portfolio_analytics.valuation import ReportedPosition, value_settled_snapshot
 
 
 COLUMNS = (
@@ -98,15 +101,17 @@ def _parse_export(payload: bytes) -> list[Transaction]:
     return transactions
 
 
-def read_position_quantities(path: Path) -> dict[str, Decimal]:
-    """Read a position-only CSV with one quantity per broker symbol."""
+def _read_positions(path: Path, *, with_values: bool) -> dict[str, ReportedPosition]:
     positions = {}
+    required = {"Symbol", "Quantity"}
+    if with_values:
+        required.update(("Currency", "Market value ($)"))
     with path.open(encoding="utf-8-sig", newline="") as source:
         reader = csv.reader(source, strict=True)
         try:
             header = [column.strip() for column in next(reader, [])]
-            if len(set(header)) != len(header) or not {"Symbol", "Quantity"} <= set(header):
-                raise ValueError("Expected unique headers including Symbol and Quantity.")
+            if len(set(header)) != len(header) or not required <= set(header):
+                raise ValueError(f"Expected unique headers including {', '.join(sorted(required))}.")
             for values in reader:
                 if not values:
                     continue
@@ -118,10 +123,26 @@ def read_position_quantities(path: Path) -> dict[str, Decimal]:
                 symbol = row["Symbol"]
                 if not symbol or symbol in positions:
                     raise ValueError("Position symbols must be nonblank and unique.")
-                positions[symbol] = _decimal(row["Quantity"])
+                quantity = _decimal(row["Quantity"])
+                currency, value = None, None
+                if with_values:
+                    currency = row["Currency"]
+                    if currency not in CURRENCIES:
+                        raise ValueError("Expected CAD or USD for the reported market value.")
+                    if row["Market value ($)"]:
+                        value = _decimal(row["Market value ($)"])
+                        if value and (not quantity or value.is_signed() != quantity.is_signed()):
+                            raise ValueError("Market value is inconsistent with the signed quantity.")
+                positions[symbol] = ReportedPosition(quantity, reader.line_num, currency, value)
         except (ValueError, InvalidOperation, csv.Error) as error:
             raise ValueError(f"Positions CSV line {reader.line_num}: {error}") from None
     return positions
+
+
+def read_position_quantities(path: Path) -> dict[str, Decimal]:
+    """Read a position-only CSV with one quantity per broker symbol."""
+    positions = _read_positions(path, with_values=False)
+    return {symbol: row.quantity for symbol, row in positions.items()}
 
 
 class ScotiaAdapter:
@@ -179,6 +200,10 @@ def main() -> None:
     basis.add_argument("--settled-positions", action="store_true")
     basis.add_argument("--trade-date-positions", action="store_true")
     parser.add_argument("--positions-reference", type=Path)
+    parser.add_argument("--valuation", action="store_true",
+                        help="Value a dated settled holdings reference and reconstructed cash in CAD.")
+    parser.add_argument("--fx-db", type=Path, default=DEFAULT_DB,
+                        help="Local Bank of Canada SQLite cache for dated USD market values or cash.")
     opening = parser.add_mutually_exclusive_group()
     opening.add_argument("--opening-positions", type=Path)
     opening.add_argument("--assume-zero-opening", action="store_true")
@@ -188,6 +213,8 @@ def main() -> None:
                         help="Cash seen in the account on --observed-on. Repeat per currency.")
     parser.add_argument("--observed-on", type=_date, help="Date of the cash observation")
     args = parser.parse_args()
+    if args.valuation and not (args.positions_reference and args.settled_positions):
+        parser.error("--valuation requires --positions-reference and --settled-positions.")
     if bool(args.observed_cash) != bool(args.observed_on):
         parser.error("Use --observed-cash and --observed-on together.")
     try:
@@ -280,14 +307,23 @@ def main() -> None:
         }
     if args.positions_reference:
         try:
-            reference = read_position_quantities(args.positions_reference)
+            positions = _read_positions(args.positions_reference, with_values=args.valuation)
+            reference = {symbol: row.quantity for symbol, row in positions.items()}
             opening_positions = (
                 read_position_quantities(args.opening_positions) if args.opening_positions else {}
             )
             comparisons = ledger.reconcile_positions(
                 reference, as_of, opening=opening_positions, settled=args.settled_positions,
             )
-        except (OSError, ValueError) as error:
+            if args.valuation:
+                report["valuation"] = value_settled_snapshot(
+                    as_of, positions, comparisons, cash,
+                    lookup_usd_cad=lambda day: lookup_rate(args.fx_db, day),
+                    same_day_observed_cash=observed_cash if args.observed_on == as_of else {},
+                )
+                report["valuation"]["positions_source"] = args.positions_reference.name
+                report["valuation"]["reference_date_basis"] = "user_supplied"
+        except (OSError, ValueError, sqlite3.Error) as error:
             parser.exit(2, f"Reconciliation failed: {error}\n")
         report["positions_reconciliation"] = {
             "opening_basis": "provided_positions" if args.opening_positions else "assumed_zero",

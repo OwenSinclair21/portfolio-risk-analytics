@@ -176,6 +176,37 @@ valuations. Historical simulations would also need a publication-time policy.
 Rates are indicative business-day averages in CAD per USD.
 [Bank of Canada daily exchange rates](https://www.bankofcanada.ca/rates/exchange/daily-exchange-rates/)
 
+### Value a settled holdings snapshot in CAD
+
+Supply a positions-only export for the same account and date as the settled
+ledger cutoff. Scotia's positions CSV has no date or account field. The caller
+supplies both. The following example assumes zero opening units and CAD cash
+immediately before the imported history.
+
+```powershell
+$positions = "C:\path\to\dated-positions.csv"
+$trades = "C:\path\to\transaction_history.csv"
+.\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import $trades --account tfsa --as-of 2024-01-08 --settled-positions --positions-reference $positions --assume-zero-opening --opening-cash CAD=0 --valuation
+```
+
+The `valuation` section uses each row's `Market value ($)` in its reported
+`Currency`. The amount already covers the whole position. A USD 80 market
+value at a synthetic rate of 1.25 contributes CAD 100. A CAD 75 market value
+contributes CAD 75 even if that security was purchased in USD. Each holding
+retains the reference line and native amount. The report includes the exact
+rate and its retrieval timestamp whenever conversion is needed. Arithmetic
+retains decimal precision through aggregation. Only public FX rates are cached.
+
+`reported_holdings_cad` sums the reported positions when all can be valued.
+`valued_items_subtotal_cad` adds up the available converted holdings and
+calculated cash. Inspect `issues` before using this subtotal.
+`calculated_account_value_cad` requires matched quantities, a market value for
+each holding, known CAD and USD calculated balances, and an exact-date rate for
+any nonzero USD amount. A same-date cash discrepancy also withholds the total.
+A calculated value retains each currency's statement-verification status.
+Use `--opening-cash USD=0` only when zero is established at the opening date.
+Comparing this snapshot with deposits alone does not measure investment return.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions
