@@ -13,6 +13,7 @@ import re
 import sqlite3
 import sys
 
+from portfolio_analytics.allocation import allocation_report
 from portfolio_analytics.distributions import distribution_report
 from portfolio_analytics.fx import DEFAULT_DB, lookup_rate
 from portfolio_analytics.ledger import (
@@ -203,6 +204,8 @@ def main() -> None:
     parser.add_argument("--positions-reference", type=Path)
     parser.add_argument("--valuation", action="store_true",
                         help="Value a dated settled holdings reference and reconstructed cash in CAD.")
+    parser.add_argument("--allocation", action="store_true",
+                        help="Include valuation and holding percentages of the account and securities.")
     parser.add_argument("--fx-db", type=Path, default=DEFAULT_DB,
                         help="Local Bank of Canada SQLite cache for dated USD market values or cash.")
     opening = parser.add_mutually_exclusive_group()
@@ -216,8 +219,9 @@ def main() -> None:
     parser.add_argument("--cash-statement", type=Path,
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
-    if args.valuation and not (args.positions_reference and args.settled_positions):
-        parser.error("--valuation requires --positions-reference and --settled-positions.")
+    needs_valuation = args.valuation or args.allocation
+    if needs_valuation and not (args.positions_reference and args.settled_positions):
+        parser.error("Valuation and allocation require --positions-reference and --settled-positions.")
     if bool(args.observed_cash) != bool(args.observed_on):
         parser.error("Use --observed-cash and --observed-on together.")
     if args.cash_statement and args.as_of is None:
@@ -320,7 +324,7 @@ def main() -> None:
         }
     if args.positions_reference:
         try:
-            positions = _read_positions(args.positions_reference, with_values=args.valuation)
+            positions = _read_positions(args.positions_reference, with_values=needs_valuation)
             reference = {symbol: row.quantity for symbol, row in positions.items()}
             opening_positions = (
                 read_position_quantities(args.opening_positions) if args.opening_positions else {}
@@ -328,7 +332,7 @@ def main() -> None:
             comparisons = ledger.reconcile_positions(
                 reference, as_of, opening=opening_positions, settled=args.settled_positions,
             )
-            if args.valuation:
+            if needs_valuation:
                 report["valuation"] = value_settled_snapshot(
                     as_of, positions, comparisons, cash,
                     lookup_usd_cad=lambda day: lookup_rate(args.fx_db, day),
@@ -336,6 +340,8 @@ def main() -> None:
                 )
                 report["valuation"]["positions_source"] = args.positions_reference.name
                 report["valuation"]["reference_date_basis"] = "user_supplied"
+                if args.allocation:
+                    report["allocation"] = allocation_report(report["valuation"])
         except (OSError, ValueError, sqlite3.Error) as error:
             parser.exit(2, f"Reconciliation failed: {error}\n")
         report["positions_reconciliation"] = {

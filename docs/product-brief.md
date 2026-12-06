@@ -14,6 +14,7 @@ Build a read-only investment analytics platform on the existing Python project, 
 - Distribution reports show posted distribution and tax cash by holding and currency, with source rows for candidate pairs, ambiguous groups, and unpaired activity. A shared local market-data cache supports dated Bank of Canada USD/CAD observations, revisions, and offline lookup.
 - Dated CAD valuation combines the positions export's reported market values with calculated settled cash. It preserves native denominations and distinguishes the subtotal of valued items from a calculated account total. Quantity differences, missing balances or prices, missing required FX, and conflicting same-date cash evidence are visible in the report.
 - A local transcription of statement cash can support the dated account snapshot even when an opening cash balance is unknown. Each currency records its source and its independent reconciliation result. Owner, broker, account and date must match the report.
+- Holding allocation reports expose whole-account percentages by default and invested-securities percentages alongside them. Both use the same dated CAD valuation. A missing cash balance can leave whole-account weights unavailable while invested-securities weights are available for reconciled, fully valued holdings.
 
 ## Portfolio X-Ray
 

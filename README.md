@@ -238,6 +238,33 @@ account total and leaves the statement amount available for the snapshot.
 Both totals require matched quantities, valued holdings, sufficient cash
 coverage and consistent same-day observations for the amounts they use.
 
+### See both holding allocation measures
+
+Use `--allocation` on a dated, settled holdings comparison. It includes the
+valuation and reuses its CAD amounts, FX observation and cash sources.
+
+```powershell
+$sample = '.\tests\fixtures\statement'
+$r = .\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import "$sample\transactions.csv" --owner demo --account tfsa --as-of 2024-01-08 --cash-statement "$sample\cash.csv" --opening-cash CAD=0 --positions-reference "$sample\positions.csv" --assume-zero-opening --settled-positions --allocation | ConvertFrom-Json
+$r.allocation.holdings | Format-Table symbol, value_cad, whole_account_pct, invested_securities_pct
+$r.allocation.denominators | ConvertTo-Json -Depth 3
+```
+
+The synthetic FUND-A holding is worth CAD 1,800. Divide by CAD 10,000,
+including cash, and its **whole-account weight is 18%**. Divide by CAD 9,000
+in securities and its **invested-securities weight is 20%**. The default
+meaning of portfolio percentage is whole-account weight. Each measure
+returns a percentage on the 0–100 scale for a long-only, unleveraged account.
+Signed balances retain their signs, so borrowing can produce a negative cash
+weight. Cash has only a whole-account percentage.
+
+The report gives the CAD denominator and any coverage issues for each measure.
+A missing cash balance leaves the whole-account percentage blank. Complete
+securities weights are still available. Missing holding values, FX needed to
+value holdings, or a quantity mismatch withhold both sets of weights.
+A zero or negative denominator makes its own percentage unavailable.
+The backend uses full decimal amounts and leaves rounding to the display.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions

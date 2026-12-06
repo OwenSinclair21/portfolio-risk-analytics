@@ -62,6 +62,7 @@ def value_settled_snapshot(
         if cad is not None:
             priced.append(cad)
     holdings_cad = sum(priced, ZERO) if len(priced) == len(positions) else None
+    holdings_issues = issues.copy()
 
     cash_rows = {}
     snapshot_rows = {}
@@ -113,7 +114,8 @@ def value_settled_snapshot(
         "as_of": as_of, "basis": "reported_holdings_and_calculated_settled_cash",
         "holdings": holdings, "cash": cash_rows,
         "fx_required": fx_required, "fx_observation": asdict(rate) if rate else None,
-        "reported_holdings_cad": holdings_cad, "valued_items_subtotal_cad": subtotal,
+        "reported_holdings_cad": holdings_cad, "holdings_issues": holdings_issues,
+        "valued_items_subtotal_cad": subtotal,
         "calculated_account_value_cad": None if issues else subtotal,
         "status": "incomplete" if issues else "calculated", "issues": issues,
         "account_snapshot": {
