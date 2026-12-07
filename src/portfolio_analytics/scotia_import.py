@@ -22,6 +22,7 @@ from portfolio_analytics.ledger import (
     AccountLedger, AccountScope, CashSummary, CURRENCIES, PositionComparison,
     SourceRow, Transaction, ZERO,
 )
+from portfolio_analytics.money_weighted import money_weighted_report
 from portfolio_analytics.period_change import period_change_report
 from portfolio_analytics.statements import CashStatement, read_cash_statement
 from portfolio_analytics.valuation import ReportedPosition, value_settled_snapshot
@@ -238,6 +239,8 @@ def main() -> None:
                         help="Include valuation and holding percentages of the account and securities.")
     parser.add_argument("--period-start", type=_date,
                         help="Opening end-of-day cutoff for a CAD change report ending on --as-of.")
+    parser.add_argument("--money-weighted-return", action="store_true",
+                        help="Show the selected period's money-weighted return and its annualized equivalent.")
     parser.add_argument("--start-positions", type=Path, help="Settled holdings export on --period-start.")
     parser.add_argument("--start-cash-statement", type=Path,
                         help="Optional settled cash statement for the opening snapshot.")
@@ -254,6 +257,8 @@ def main() -> None:
     parser.add_argument("--cash-statement", type=Path,
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
+    if args.money_weighted_return and args.period_start is None:
+        parser.error("--money-weighted-return requires --period-start and its dated holdings reference.")
     if bool(args.period_start) != bool(args.start_positions):
         parser.error("Use --period-start and --start-positions together.")
     if args.start_cash_statement and not args.period_start:
@@ -395,6 +400,8 @@ def main() -> None:
                     report["period_change"] = period_change_report(
                         ledger, opening_value, closing_value, lookup_usd_cad=lookup_usd_cad,
                     )
+                    if args.money_weighted_return:
+                        report["money_weighted_return"] = money_weighted_report(report["period_change"])
         except (OSError, ValueError, sqlite3.Error) as error:
             parser.exit(2, f"Reconciliation failed: {error}\n")
         report["positions_reconciliation"] = {

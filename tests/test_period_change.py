@@ -57,6 +57,24 @@ def test_cash_explains_only_part_of_value_change(run_period):
     ]
 
 
+def test_money_weighted_demo_reproduces_closing_balance(run_period):
+    result = run_period("--money-weighted-return")["money_weighted_return"]
+    assert result["investment_gain_loss_cad"] == "190" and result["period_days"] == 4
+    actual = Decimal(result["period_return_pct"]) / 100
+    annual = Decimal(result["annualized_equivalent_pct"]) / 100
+    assert round(actual * 100, 2) == Decimal("1.83")
+    assert round(annual * 100, 2) == Decimal("423.88")
+    # The end-of-day withdrawal occurs after the final day's growth.
+    closing = 10000 * (1 + actual) + 500 * (1 + actual) ** Decimal("0.75") - 200
+    assert abs(closing - Decimal("10490")) < Decimal("1e-18")
+
+
+def test_money_weighted_cli_keeps_missing_usd_reason(run_period):
+    result = run_period("--money-weighted-return", statements=False)["money_weighted_return"]
+    assert result["period_return_pct"] is None and result["annualized_equivalent_pct"] is None
+    assert result["issues"] == ["opening:missing_cash_balance:USD", "closing:missing_cash_balance:USD"]
+
+
 def extra_export(tmp_path, rows):
     path = tmp_path / "extra.csv"
     header = (LAST / "activity.csv").read_text().splitlines()[0]

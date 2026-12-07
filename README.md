@@ -308,6 +308,45 @@ the supplied exports contain all activity, including external flows. A cash
 check using two calculated balances draws on the same ledger. Independently
 dated statements provide stronger evidence about missing activity.
 
+### What percentage did the money I invested earn?
+
+Run the **fictional demo account** from the repository root. It uses the same
+January 8–12 fixtures as the dollar-change example above.
+
+```powershell
+.\.venv\Scripts\python.exe .\examples\money_weighted_demo.py
+```
+
+The demo earned **CAD 190**, a **1.83% money-weighted return over four
+days**. The opening CAD 10,000 participated for all four days. The CAD 500
+deposit on January 9 participated for three. The CAD 200 withdrawal settled
+at the end of January 12. Applying the fitted growth rate to those dated
+amounts reproduces the CAD 10,490 closing value.
+
+The **423.88% annualized equivalent** is what compounding that same pace
+over 365 days would imply. The report displays both percentages at every
+horizon where it can calculate a rate. Only four days were observed here.
+
+For your own data add `--money-weighted-return` to the two-snapshot importer
+command above. The `money_weighted_return` section uses the same reconciled
+account and the same reviewed CAD cash flows. Deposits and the opening value
+are investor outlays. Withdrawals and the closing value are proceeds. Flows
+on one date are combined, including a flow on the closing date.
+
+The engine solves for the positive daily growth factor that makes the dated
+net present value zero. It compounds that factor over the selected calendar
+days for `period_return_pct` and over 365 days for `annualized_equivalent_pct`.
+`cash_flow_span_days` shows the time between the first and last nonzero net
+flows. If the selected dates extend beyond that span, the period percentage
+expresses the fitted rate over that longer interval. The annual convention
+follows the dated IRR equation used by Excel. [Microsoft XIRR reference](https://support.microsoft.com/en-us/excel/functions/xirr-function)
+
+Incomplete valuations and unresolved reconciliation issues carry through from
+the dollar report. Some cash-flow schedules admit several rates or no finite
+rate at all. When the engine cannot establish one unique investment rate,
+both percentages are null and the report gives the reason. A complete loss
+with no proceeds still appears in the dollar report.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions
