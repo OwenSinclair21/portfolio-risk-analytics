@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
 
-from portfolio_analytics.fx import FxObservation
+from portfolio_analytics.fx import FxObservation, exact_rate
 from portfolio_analytics.ledger import CURRENCIES, ZERO, CashSummary, PositionComparison
 
 
@@ -35,11 +35,7 @@ def value_settled_snapshot(
     fx_required = any(
         currency == "USD" and amount is not None and amount != ZERO for currency, amount in amounts
     )
-    rate = lookup_usd_cad(as_of) if fx_required else None
-    if rate is not None and (
-        rate.observation_date != as_of or not rate.cad_per_usd.is_finite() or rate.cad_per_usd <= 0
-    ):
-        raise ValueError("Expected a positive CAD-per-USD observation for the snapshot date.")
+    rate = exact_rate(as_of, lookup_usd_cad) if fx_required else None
 
     def in_cad(amount: Decimal | None, currency: str | None) -> Decimal | None:
         if amount is None or currency == "CAD" or amount == ZERO:

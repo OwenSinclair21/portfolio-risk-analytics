@@ -2,10 +2,12 @@
 
 import argparse
 from collections import Counter
+from collections.abc import Callable
 import csv
 from dataclasses import asdict
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from functools import cache, partial
 from io import StringIO
 import json
 from pathlib import Path
@@ -15,11 +17,13 @@ import sys
 
 from portfolio_analytics.allocation import allocation_report
 from portfolio_analytics.distributions import distribution_report
-from portfolio_analytics.fx import DEFAULT_DB, lookup_rate
+from portfolio_analytics.fx import DEFAULT_DB, FxObservation, lookup_rate
 from portfolio_analytics.ledger import (
-    AccountLedger, AccountScope, CURRENCIES, SourceRow, Transaction, ZERO,
+    AccountLedger, AccountScope, CashSummary, CURRENCIES, PositionComparison,
+    SourceRow, Transaction, ZERO,
 )
-from portfolio_analytics.statements import read_cash_statement
+from portfolio_analytics.period_change import period_change_report
+from portfolio_analytics.statements import CashStatement, read_cash_statement
 from portfolio_analytics.valuation import ReportedPosition, value_settled_snapshot
 
 
@@ -186,6 +190,32 @@ def _select_sources(labels: list[str], sources: list[SourceRow]) -> set[SourceRo
     return selected
 
 
+def _compare_reference(
+    ledger: AccountLedger, path: Path, as_of: date, opening_positions: dict[str, Decimal],
+    *, settled: bool, with_values: bool, cash: dict[str, CashSummary],
+    statement: CashStatement | None, observed_cash: dict[str, Decimal],
+    lookup_usd_cad: Callable[[date], FxObservation | None],
+) -> tuple[list[PositionComparison], dict | None]:
+    positions = _read_positions(path, with_values=with_values)
+    quantities = {symbol: row.quantity for symbol, row in positions.items()}
+    comparisons = ledger.reconcile_positions(
+        quantities, as_of, opening=opening_positions, settled=settled,
+    )
+    if not with_values:
+        return comparisons, None
+    value = value_settled_snapshot(
+        as_of, positions, comparisons, cash, lookup_usd_cad=lookup_usd_cad,
+        same_day_observed_cash=observed_cash,
+    )
+    value.update(
+        scope=asdict(ledger.scope), positions_source=path.name, reference_date_basis="user_supplied",
+        position_exceptions=[asdict(row) for row in comparisons if row.status != "match"],
+    )
+    if statement:
+        value["cash_statement"] = {"filename": statement.filename, "source_lines": statement.source_lines}
+    return comparisons, value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", nargs="+", type=Path, help="Exports from the same account")
@@ -206,6 +236,11 @@ def main() -> None:
                         help="Value a dated settled holdings reference and reconstructed cash in CAD.")
     parser.add_argument("--allocation", action="store_true",
                         help="Include valuation and holding percentages of the account and securities.")
+    parser.add_argument("--period-start", type=_date,
+                        help="Opening end-of-day cutoff for a CAD change report ending on --as-of.")
+    parser.add_argument("--start-positions", type=Path, help="Settled holdings export on --period-start.")
+    parser.add_argument("--start-cash-statement", type=Path,
+                        help="Optional settled cash statement for the opening snapshot.")
     parser.add_argument("--fx-db", type=Path, default=DEFAULT_DB,
                         help="Local Bank of Canada SQLite cache for dated USD market values or cash.")
     opening = parser.add_mutually_exclusive_group()
@@ -219,7 +254,13 @@ def main() -> None:
     parser.add_argument("--cash-statement", type=Path,
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
-    needs_valuation = args.valuation or args.allocation
+    if bool(args.period_start) != bool(args.start_positions):
+        parser.error("Use --period-start and --start-positions together.")
+    if args.start_cash_statement and not args.period_start:
+        parser.error("--start-cash-statement requires --period-start.")
+    if args.period_start and (not args.as_of or args.period_start >= args.as_of):
+        parser.error("--period-start must precede an explicit --as-of date.")
+    needs_valuation = args.valuation or args.allocation or args.period_start is not None
     if needs_valuation and not (args.positions_reference and args.settled_positions):
         parser.error("Valuation and allocation require --positions-reference and --settled-positions.")
     if bool(args.observed_cash) != bool(args.observed_on):
@@ -324,24 +365,36 @@ def main() -> None:
         }
     if args.positions_reference:
         try:
-            positions = _read_positions(args.positions_reference, with_values=needs_valuation)
-            reference = {symbol: row.quantity for symbol, row in positions.items()}
             opening_positions = (
                 read_position_quantities(args.opening_positions) if args.opening_positions else {}
             )
-            comparisons = ledger.reconcile_positions(
-                reference, as_of, opening=opening_positions, settled=args.settled_positions,
+            lookup_usd_cad = cache(partial(lookup_rate, args.fx_db))
+            comparisons, closing_value = _compare_reference(
+                ledger, args.positions_reference, as_of, opening_positions, settled=args.settled_positions,
+                with_values=needs_valuation, cash=cash, statement=statement, lookup_usd_cad=lookup_usd_cad,
+                observed_cash=observed_cash if args.observed_on == as_of else {},
             )
-            if needs_valuation:
-                report["valuation"] = value_settled_snapshot(
-                    as_of, positions, comparisons, cash,
-                    lookup_usd_cad=lambda day: lookup_rate(args.fx_db, day),
-                    same_day_observed_cash=observed_cash if args.observed_on == as_of else {},
-                )
-                report["valuation"]["positions_source"] = args.positions_reference.name
-                report["valuation"]["reference_date_basis"] = "user_supplied"
+            if closing_value is not None:
+                report["valuation"] = closing_value
                 if args.allocation:
-                    report["allocation"] = allocation_report(report["valuation"])
+                    report["allocation"] = allocation_report(closing_value)
+                if args.period_start:
+                    start_statement = (
+                        read_cash_statement(args.start_cash_statement, ledger.scope, args.period_start)
+                        if args.start_cash_statement else None
+                    )
+                    start_cash = ledger.cash_summary(
+                        args.period_start, opening=opening_cash,
+                        statement=start_statement.balances if start_statement else None,
+                    )
+                    _, opening_value = _compare_reference(
+                        ledger, args.start_positions, args.period_start, opening_positions, settled=True,
+                        with_values=True, cash=start_cash, statement=start_statement, lookup_usd_cad=lookup_usd_cad,
+                        observed_cash=observed_cash if args.observed_on == args.period_start else {},
+                    )
+                    report["period_change"] = period_change_report(
+                        ledger, opening_value, closing_value, lookup_usd_cad=lookup_usd_cad,
+                    )
         except (OSError, ValueError, sqlite3.Error) as error:
             parser.exit(2, f"Reconciliation failed: {error}\n")
         report["positions_reconciliation"] = {

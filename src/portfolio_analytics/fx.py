@@ -1,6 +1,7 @@
 """Local cache of published Bank of Canada daily CAD-per-USD observations."""
 
 import argparse
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timezone
@@ -24,6 +25,15 @@ class FxObservation:
     retrieved_utc: str
     series: str = SERIES
     source: str = SOURCE
+
+
+def exact_rate(day: date, lookup: Callable[[date], FxObservation | None]) -> FxObservation | None:
+    rate = lookup(day)
+    if rate is not None and (
+        rate.observation_date != day or not rate.cad_per_usd.is_finite() or rate.cad_per_usd <= 0
+    ):
+        raise ValueError(f"Expected a positive CAD-per-USD observation for {day}.")
+    return rate
 
 
 def download_rates(start: date, end: date) -> dict[date, Decimal]:

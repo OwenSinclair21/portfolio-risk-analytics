@@ -265,6 +265,49 @@ value holdings, or a quantity mismatch withhold both sets of weights.
 A zero or negative denominator makes its own percentage unavailable.
 The backend uses full decimal amounts and leaves rounding to the display.
 
+### How much of the account's change came from investing?
+
+Compare two end-of-day snapshots of the same account. Each snapshot uses its
+own settled positions export and the existing valuation and cash-source rules.
+Supply transaction exports covering the whole period. The opening units and
+cash options still refer to the instant before the **first imported activity**.
+`--start-positions` supplies the dated market values at the **start of the
+measurement period**, which can be much later. A period-start statement supplies
+cash evidence at that date only.
+
+```powershell
+$first = '.\tests\fixtures\statement'
+$last = '.\tests\fixtures\period'
+$r = .\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import `
+  "$first\transactions.csv" "$last\activity.csv" --owner demo --account tfsa `
+  --assume-zero-opening --settled-positions --opening-cash CAD=0 `
+  --period-start 2024-01-08 --start-positions "$first\positions.csv" --start-cash-statement "$first\cash.csv" `
+  --as-of 2024-01-12 --positions-reference "$last\positions.csv" --cash-statement "$last\cash.csv" | ConvertFrom-Json
+$r.period_change | Select-Object account_value_change_cad, net_external_flow_cad, investment_gain_loss_cad, status
+$r.period_change.external_flows | Format-Table settlement_date, type, currency, amount, amount_cad
+```
+
+In the synthetic example the account rises from CAD 10,000 to CAD 10,490.
+A CAD 500 deposit and CAD 200 withdrawal add CAD 300 net. The remaining
+CAD 190 consists of CAD 180 of security gains and CAD 10 of distributions
+after withholding. Sale proceeds move value from securities into cash.
+Adding those proceeds to earnings would count the sale twice.
+
+The report subtracts signed net external cash flow from the account's dollar
+change. It includes settlements **after** the opening cutoff and **through**
+the closing cutoff. Each flow identifies the reviewed ledger row. USD flows
+use the cached CAD-per-USD observation for their settlement date. Changes in
+the CAD value of USD assets held across the period remain in the dollar result.
+
+If a snapshot or a required flow rate is missing, the report keeps the
+available dollar amounts and lists the gaps. For each native currency it also
+checks opening cash plus all settled postings against closing cash. When that
+check or a statement reconciliation disagrees, the arithmetic residual can
+remain visible while `investment_gain_loss_cad` is null. The result assumes
+the supplied exports contain all activity, including external flows. A cash
+check using two calculated balances draws on the same ledger. Independently
+dated statements provide stronger evidence about missing activity.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions

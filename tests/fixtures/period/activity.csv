@@ -1,0 +1,6 @@
+Description,Symbol,Transaction date,Settlement date,Account Currency,Activity,Quantity,Currency of Price,Price,Settlement amount
+Synthetic top up,,2024-01-09,2024-01-09,CAD,Deposit,0,CAD,0,500
+Synthetic distribution,FUND-A,2024-01-10,2024-01-10,CAD,Stock dividend,0,CAD,0,12
+Synthetic withholding,FUND-A,2024-01-10,2024-01-10,CAD,Tax,0,CAD,0,-2
+Synthetic withdrawal,,2024-01-11,2024-01-12,CAD,Withdraw,0,CAD,0,-200
+Synthetic sale,FUND-A,2024-01-11,2024-01-12,CAD,SELL,-1,CAD,190,190
