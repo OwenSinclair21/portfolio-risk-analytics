@@ -1,0 +1,35 @@
+# Development log
+
+Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
+
+## 2026-12-07 · Time-weighted returns and valuation coverage
+
+- **Delivered.** Added a broker-neutral return calculation and a Scotia CLI workflow that reports which external-flow dates have usable CAD valuations. The report retains source references, dated FX, cash reconciliation and each interval's growth. [Calculation](../src/portfolio_analytics/time_weighted.py) · [Importer integration tests](../tests/test_period_change.py)
+- **Financial decision.** Treat same-day external flows as settling at day end. Link the interval growth factors when the flow dates are valued. When an interim valuation is missing, allow a separately labeled Modified Dietz estimate if the endpoints and reviewed flows support it. Cash or quantity discrepancies remain visible and can withhold the estimate.
+- **Bug fixed during development.** An early implementation offered a Dietz estimate for an incomplete optional valuation on a date with no external flow. A failing regression test reproduced the issue. The estimate now depends on coverage of actual cash-flow dates, and the CLI lists unused non-flow dates. [Regression and calculation tests](../tests/test_time_weighted.py)
+- **Verified.** The full suite passed **144 tests**, up from 125 before this milestone. The four-day fictional account produced a linked **1.8575%** return with the interim valuation supplied. Omitting it produced a separately labeled **1.8313%** estimate and an empty linked-return field. Tests also cover same-day flows, zero invested capital, total loss, missing FX, contradictory evidence and account scope. [Runnable demo](../examples/time_weighted_demo.py)
+- **Next.** Build historical valuation coverage for flow dates and validate it against dated broker references. Benchmark comparisons and risk charts will depend on that history.
+
+Reproduce the checks from the repository root in PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe .\examples\time_weighted_demo.py
+```
+
+## Milestone history
+
+| Date | Delivered and verified | Evidence |
+| --- | --- | --- |
+| 2026-12-01 | Validated price histories for five Canadian-listed ETFs and produced risk and correlation reports. Implemented constrained minimum-variance allocation and monthly walk-forward comparisons with equal weight and trading costs. The 2017–2022 development backtest checkpoint passed 21 tests. | [Backtest checkpoint](https://github.com/OwenSinclair21/portfolio-risk-analytics/commit/296df15) · [Backtest tests](../tests/test_backtest.py) |
+| 2026-12-05 | Normalized Scotia transactions into an owner-, broker- and account-scoped ledger. File replay is idempotent, ambiguous fills require explicit review, and dated quantity reconciliation includes securities present on only one side. Traced distribution and tax postings by holding and currency. | [Accounting checkpoint](https://github.com/OwenSinclair21/portfolio-risk-analytics/commit/922301a) · [Distribution tests](../tests/test_distributions.py) |
+| 2026-12-06 | Added an offline, revision-aware Bank of Canada USD/CAD cache and dated CAD valuation. A reported CAD holding keeps its native value, including when it was originally purchased in USD. Missing cash and missing exact-date FX produce explicit gaps. The valuation checkpoint passed 71 tests. | [FX tests](../tests/test_fx.py) · [Valuation checkpoint](https://github.com/OwenSinclair21/portfolio-risk-analytics/commit/407d460) |
+| 2026-12-06 | Separated statement-reported cash from ledger reconstruction and exposed two allocation denominators. In a synthetic CAD 10,000 account, a CAD 1,800 holding represented 18% of the account and 20% of invested securities. The allocation checkpoint passed 93 tests. | [Allocation checkpoint](https://github.com/OwenSinclair21/portfolio-risk-analytics/commit/cb047a9) · [Allocation tests](../tests/test_allocation.py) |
+| 2026-12-06 | Calculated period gain after reviewed external flows, with native-currency cash reconciliation. A synthetic CAD 490 change with CAD 300 net funding produced CAD 190 of gain. This checkpoint passed 108 tests. | [Period-change checkpoint](https://github.com/OwenSinclair21/portfolio-risk-analytics/commit/46a9353) · [Period tests](../tests/test_period_change.py) |
+| 2026-12-06 | Implemented dated money-weighted return and a separately labeled 365-day annualized equivalent. The four-day fictional demo produced 1.83% and 423.88% respectively. Tests cover missing evidence and cash-flow schedules where a unique rate cannot be established. This checkpoint passed 125 tests. | [Return checkpoint](https://github.com/OwenSinclair21/portfolio-risk-analytics/commit/8c88431) · [Money-weighted tests](../tests/test_money_weighted.py) |
+
+## Open work
+
+- Establish dated valuation and cash coverage for historical performance. Verify broker-specific events such as fees, reinvestments and corporate actions when representative evidence is available.
+- Complete benchmark and portfolio risk comparisons for the personal dashboard. Evaluate the frozen allocation rules on the January 2023 onward holdout before drawing out-of-sample conclusions.
+- The local dashboard, ETF constituent ingestion, nested exposure paths, AI tools and hosted multi-user controls are on the [roadmap](product-brief.md#planned-architecture-and-roadmap). Broker-neutral in-memory accounting is implemented. Additional broker adapters and hosted authorization are future work.

@@ -4,7 +4,10 @@ A Python project for comparing portfolio allocation strategies across
 Canadian-listed ETFs using historical market data.
 
 See the [Portfolio Intelligence Platform product brief](docs/product-brief.md)
-for the current capabilities, architecture, and roadmap.
+for the current capabilities, architecture, and roadmap. The
+[development log](docs/development-log.md) records shipped milestones,
+technical decisions, test results, and open work. The
+[collaboration instructions](AGENTS.md) explain how these records are maintained.
 
 ## Implemented
 
@@ -346,6 +349,42 @@ the dollar report. Some cash-flow schedules admit several rates or no finite
 rate at all. When the engine cannot establish one unique investment rate,
 both percentages are null and the report gives the reason. A complete loss
 with no proceeds still appears in the dollar report.
+
+### How did the portfolio perform between deposits and withdrawals?
+
+Run the **fictional demo account** with the January 9 valuation omitted and
+then supplied. The command prints both cases.
+
+```powershell
+.\.venv\Scripts\python.exe .\examples\time_weighted_demo.py
+```
+
+The account starts with CAD 10,000. On January 9 it closes at CAD 10,600
+after a CAD 500 deposit. Under the end-of-settlement-day convention,
+`(10,600 − 500) / 10,000` gives the first growth factor, 1.01. The account
+closes January 12 at CAD 10,490 after a CAD 200 withdrawal. The second
+growth factor is `(10,490 + 200) / 10,600`. Multiplying the two factors
+gives a **1.8575% four-day time-weighted return**. The report shows the
+365-day annualized equivalent separately. Intraday flow timing is unknown.
+
+Add `--time-weighted-return` to the importer command for a two-date period.
+Repeat `--interim-positions YYYY-MM-DD PATH` for intervening external-flow
+dates. A same-date `--interim-cash-statement YYYY-MM-DD PATH` can supply cash
+evidence. Holdings and cash use the same account checks, settlement cutoff
+and dated FX as the endpoint valuations. Same-day flows share a valuation.
+A flow on the closing date uses the closing snapshot. Supplied non-flow dates
+appear under `unused_nonflow_dates`.
+
+The report lists valuation coverage by date. Missing or unusable flow-day
+values leave the linked percentage blank. With complete endpoints and
+reviewed flows, the separate `modified_dietz_estimate` divides the period
+gain by opening capital plus each signed external flow weighted by the
+fraction of days remaining. In the demo the deposit has a 3/4 weight and the
+closing withdrawal has zero weight. The resulting estimate is
+`190 / (10,000 + 500 × 3/4)`, or **1.8313%**. The estimate requires positive
+weighted capital. Reconciliation discrepancies or missing endpoint or flow
+amounts keep the estimate unavailable. The source describes the valuation
+and geometric linking method. [GIPS calculation methodology](https://www.gipsstandards.org/wp-content/uploads/2021/03/calculation_methodology_gs_2011.pdf)
 
 ## Historical ETF analysis
 

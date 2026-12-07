@@ -25,6 +25,7 @@ from portfolio_analytics.ledger import (
 from portfolio_analytics.money_weighted import money_weighted_report
 from portfolio_analytics.period_change import period_change_report
 from portfolio_analytics.statements import CashStatement, read_cash_statement
+from portfolio_analytics.time_weighted import time_weighted_report
 from portfolio_analytics.valuation import ReportedPosition, value_settled_snapshot
 
 
@@ -217,6 +218,50 @@ def _compare_reference(
     return comparisons, value
 
 
+def _interim_files(entries: list[list[str]], start: date, end: date) -> dict[date, Path]:
+    files = {}
+    for raw_day, filename in entries:
+        day = _date(raw_day)
+        if not start < day < end or day in files:
+            raise ValueError("Supply each interim date once per file type, strictly between the endpoints.")
+        files[day] = Path(filename)
+    return files
+
+
+def _performance_reports(args, ledger, closing_value, opening_positions, opening_cash, observed_cash,
+                         interim_files, interim_statements, lookup_usd_cad) -> dict:
+    def dated_value(day, positions_file, statement_file):
+        evidence = read_cash_statement(statement_file, ledger.scope, day) if statement_file else None
+        balances = ledger.cash_summary(day, opening=opening_cash, statement=evidence.balances if evidence else None)
+        _, value = _compare_reference(
+            ledger, positions_file, day, opening_positions, settled=True, with_values=True,
+            cash=balances, statement=evidence, lookup_usd_cad=lookup_usd_cad,
+            observed_cash=observed_cash if args.observed_on == day else {},
+        )
+        return value
+
+    opening = dated_value(args.period_start, args.start_positions, args.start_cash_statement)
+    whole = period_change_report(ledger, opening, closing_value, lookup_usd_cad=lookup_usd_cad)
+    result = {"period_change": whole}
+    if args.money_weighted_return:
+        result["money_weighted_return"] = money_weighted_report(whole)
+    if args.time_weighted_return:
+        flow_days = {flow["settlement_date"] for flow in whole["external_flows"]}
+        supplied_flow_days = sorted(interim_files.keys() & flow_days)
+        periods = None
+        if supplied_flow_days:
+            values = [opening]
+            for day in supplied_flow_days:
+                values.append(dated_value(day, interim_files[day], interim_statements.get(day)))
+            values.append(closing_value)
+            periods = [period_change_report(ledger, first, last, lookup_usd_cad=lookup_usd_cad)
+                       for first, last in zip(values, values[1:])]
+        twr = time_weighted_report(whole, periods)
+        twr["unused_nonflow_dates"] = sorted(interim_files.keys() - flow_days)
+        result["time_weighted_return"] = twr
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", nargs="+", type=Path, help="Exports from the same account")
@@ -241,6 +286,12 @@ def main() -> None:
                         help="Opening end-of-day cutoff for a CAD change report ending on --as-of.")
     parser.add_argument("--money-weighted-return", action="store_true",
                         help="Show the selected period's money-weighted return and its annualized equivalent.")
+    parser.add_argument("--time-weighted-return", action="store_true",
+                        help="Link returns between dated settled valuations and list missing external-flow dates.")
+    parser.add_argument("--interim-positions", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
+                        help="Settled holdings on an intermediate date. Repeat for additional dates.")
+    parser.add_argument("--interim-cash-statement", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
+                        help="Optional same-day cash statement for an interim positions export.")
     parser.add_argument("--start-positions", type=Path, help="Settled holdings export on --period-start.")
     parser.add_argument("--start-cash-statement", type=Path,
                         help="Optional settled cash statement for the opening snapshot.")
@@ -259,6 +310,10 @@ def main() -> None:
     args = parser.parse_args()
     if args.money_weighted_return and args.period_start is None:
         parser.error("--money-weighted-return requires --period-start and its dated holdings reference.")
+    if args.time_weighted_return and args.period_start is None:
+        parser.error("--time-weighted-return requires --period-start and its dated holdings reference.")
+    if (args.interim_positions or args.interim_cash_statement) and not args.time_weighted_return:
+        parser.error("Interim references require --time-weighted-return.")
     if bool(args.period_start) != bool(args.start_positions):
         parser.error("Use --period-start and --start-positions together.")
     if args.start_cash_statement and not args.period_start:
@@ -275,6 +330,10 @@ def main() -> None:
     try:
         opening_cash = _cash_amounts(args.opening_cash)
         observed_cash = _cash_amounts(args.observed_cash)
+        interim_files = _interim_files(args.interim_positions, args.period_start, args.as_of)
+        interim_statements = _interim_files(args.interim_cash_statement, args.period_start, args.as_of)
+        if interim_statements.keys() - interim_files.keys():
+            raise ValueError("An interim cash statement requires positions for the same date.")
     except ValueError as error:
         parser.error(str(error))
     if args.positions_reference:
@@ -384,24 +443,10 @@ def main() -> None:
                 if args.allocation:
                     report["allocation"] = allocation_report(closing_value)
                 if args.period_start:
-                    start_statement = (
-                        read_cash_statement(args.start_cash_statement, ledger.scope, args.period_start)
-                        if args.start_cash_statement else None
-                    )
-                    start_cash = ledger.cash_summary(
-                        args.period_start, opening=opening_cash,
-                        statement=start_statement.balances if start_statement else None,
-                    )
-                    _, opening_value = _compare_reference(
-                        ledger, args.start_positions, args.period_start, opening_positions, settled=True,
-                        with_values=True, cash=start_cash, statement=start_statement, lookup_usd_cad=lookup_usd_cad,
-                        observed_cash=observed_cash if args.observed_on == args.period_start else {},
-                    )
-                    report["period_change"] = period_change_report(
-                        ledger, opening_value, closing_value, lookup_usd_cad=lookup_usd_cad,
-                    )
-                    if args.money_weighted_return:
-                        report["money_weighted_return"] = money_weighted_report(report["period_change"])
+                    report.update(_performance_reports(
+                        args, ledger, closing_value, opening_positions, opening_cash, observed_cash,
+                        interim_files, interim_statements, lookup_usd_cad,
+                    ))
         except (OSError, ValueError, sqlite3.Error) as error:
             parser.exit(2, f"Reconciliation failed: {error}\n")
         report["positions_reconciliation"] = {

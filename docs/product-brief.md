@@ -2,6 +2,8 @@
 
 Build a read-only investment analytics platform on the existing Python project, starting with a personal Scotia iTRADE TFSA. Help investors understand what they own, how their investments performed, where risk is concentrated, and how hypothetical allocations would change historical outcomes.
 
+For the latest tested milestone, supporting evidence and open work, read the [development log](development-log.md). The feature branch carries the active development history.
+
 ## Working today
 
 - Validated Toronto trading sessions and adjusted ETF prices, daily returns, and offline asset, covariance, and correlation reports.
@@ -9,7 +11,7 @@ Build a read-only investment analytics platform on the existing Python project, 
 - The Scotia importer normalizes transactions and reconciles quantities against dated holdings exports. It also compares reconstructed settled cash against a dated user observation in each supplied currency. The TFSA holdings comparison and CAD observation matched. USD ending cash is unverified. See [import discovery](scotia-itrade-import-discovery.md) for the field map and reconciliation method.
 
 - Imports use one in-memory ledger per owner, broker and account. The Scotia adapter translates its CSV fields into normalized transactions. The shared ledger retains source rows for ambiguous fills and withholds derived balances until review. A future broker adapter can use the same accounting tests.
-- Settled cash reports explain each currency's movement by activity and show net deposits after withdrawals. Reconstructed balances use an explicit opening amount. Time-weighted returns and cost-basis calculations remain planned.
+- Settled cash reports explain each currency's movement by activity and show net deposits after withdrawals. Reconstructed balances use an explicit opening amount. Cost-basis calculations remain planned.
 - Trade settlement reports trace each reviewed buy or sell to its source row. They measure same-currency differences and cross-currency implied conversion rates. Commissions and FX markups remain unverified.
 - Distribution reports show posted distribution and tax cash by holding and currency, with source rows for candidate pairs, ambiguous groups, and unpaired activity. A shared local market-data cache supports dated Bank of Canada USD/CAD observations, revisions, and offline lookup.
 - Dated CAD valuation combines the positions export's reported market values with calculated settled cash. It preserves native denominations and distinguishes the subtotal of valued items from a calculated account total. Quantity differences, missing balances or prices, missing required FX, and conflicting same-date cash evidence are visible in the report.
@@ -17,6 +19,7 @@ Build a read-only investment analytics platform on the existing Python project, 
 - Holding allocation reports expose whole-account percentages by default and invested-securities percentages alongside them. Both use the same dated CAD valuation. A missing cash balance can leave whole-account weights unavailable while invested-securities weights are available for reconciled, fully valued holdings.
 - A two-date report calculates CAD investment gain or loss after external deposits and withdrawals. It uses settled account snapshots, source rows and exact-date FX for external flows. It shows cash discrepancies and withholds earnings when evidence is incomplete or inconsistent.
 - Money-weighted returns use the same reconciled period and dated external flows. Both the selected-period percentage and its 365-day annualized equivalent are displayed, including for short periods. The report explains missing inputs and cases where a unique rate cannot be established.
+- Time-weighted returns link reconciled intervals under the end-of-settlement-day flow convention. The report shows valuation coverage by date. Missing interim flow-day valuations can support a separately labeled Modified Dietz estimate when endpoint values and reviewed flows are complete and consistent.
 
 ## Portfolio X-Ray
 
@@ -29,10 +32,25 @@ Roll up by a consistent sector taxonomy and specify the country basis, such as c
 Keep broker adapters, accounting, market and constituent data, and deterministic analytics in separate Python modules. Reuse the optimizer and backtester. The proposed web stack is FastAPI, PostgreSQL, and React with TypeScript. Both the dashboard and the eventual AI analyst should consume the same validated calculations and receive structured results with dates, sources, assumptions, and coverage.
 
 1. **Brokerage accounting.** Validate overlapping exports and opening balances against dated statements. Reconcile positions and CAD/USD cash, then add proven support for FX legs, fees, reinvestments, and corporate actions.
-2. **Personal dashboard.** Surface the backend's holdings, CAD valuations, allocations, dollar gains and money-weighted returns. Add time-weighted returns, risk, attribution and benchmarks as the history supports them.
+2. **Personal dashboard.** Surface the backend's holdings, CAD valuations, allocations, dollar gains, money-weighted and time-weighted returns, and valuation coverage. Add risk, attribution and benchmarks as the history supports them.
 3. **Portfolio X-Ray.** Normalize dated fund constituents, test nested paths and unresolved weights, and build exposure drill-downs and the weighted overlap explorer.
 4. **Optimization.** Expose the existing calculations for scenario comparisons with clear historical assumptions and transaction costs. Keep hypothetical results distinct from actual account performance.
 5. **AI analyst.** Let the model select read-only tools and explain validated results. Evaluate tool selection and grounding, show data gaps and freshness, and keep the dashboard usable independently. Treat imported content as data and keep trade execution outside the product scope.
 6. **Secure deployment.** Add managed authentication, private uploads, account isolation, and data deletion before external users supply records. Expand to more brokerages through separate adapters after the single-user workflow is reliable.
+
+### Planning outlook, December 2026
+
+Assuming three focused build-and-review sessions per week, the estimated cumulative windows from the December 6–7 planning session are as follows. Each window describes a first usable version.
+
+| Stage | Estimated window | Main dependency |
+| --- | --- | --- |
+| Brokerage accounting | Already runnable, with an initial evidence review through week 2 | Dated balances and representative activity samples |
+| Local personal dashboard | Weeks 3–6 | Tested performance and risk data consumed through the API |
+| Portfolio X-Ray | Weeks 7–11 | Dated issuer holdings, security identifiers and nested fund coverage |
+| Optimization scenarios | Weeks 9–14 | Holdout evaluation and comparable scenario inputs |
+| Read-only AI analyst | Weeks 11–18 | Stable calculation outputs, provenance and grounding evaluations |
+| Secure private multi-user pilot | Weeks 14–24 | Authentication, isolation, upload handling and deletion verification |
+
+The later stages can overlap. Revisit the estimates when issuer coverage, evidence availability or the development cadence changes.
 
 The supplied mockups illustrate the visual direction and example interactions. Use navy navigation, light content areas, green and teal accents, charts, and expandable contribution paths. Their figures are illustrative and the layouts are flexible. Keep actual brokerage records outside Git and use synthetic tests.

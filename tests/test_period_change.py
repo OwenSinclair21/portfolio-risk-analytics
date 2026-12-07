@@ -203,3 +203,82 @@ def test_start_quantity_difference_names_the_holding(run_period, tmp_path):
     exception, = result["opening"]["position_exceptions"]
     assert exception["symbol"] == "FUND-A" and exception["difference"] == "2"
     assert result["closing"]["value_cad"] == "10490" and result["investment_gain_loss_cad"] is None
+
+
+def test_time_weighted_linked_and_estimated_reports_use_different_evidence(run_period):
+    incomplete = run_period("--time-weighted-return")["time_weighted_return"]
+    assert incomplete["missing_valuation_dates"] == ["2024-01-09"]
+    assert incomplete["period_return_pct"] is None and incomplete["status"] == "incomplete"
+    estimate = incomplete["modified_dietz_estimate"]
+    assert estimate["status"] == "estimated" and Decimal(estimate["weighted_capital_cad"]) == 10375
+    assert [row["days_remaining"] for row in estimate["flow_weights"]] == [3, 0]
+    assert abs(Decimal(estimate["period_return_pct"]) - Decimal(19000) / 10375) < Decimal("1e-24")
+    linked = run_period(
+        "--time-weighted-return", "--interim-positions", "2024-01-09", str(LAST / "positions-2024-01-09.csv"),
+        "--interim-cash-statement", "2024-01-09", str(LAST / "cash-2024-01-09.csv"),
+    )["time_weighted_return"]
+    expected = Decimal("1.01") * Decimal(10690) / 10600
+    assert abs(Decimal(linked["period_return_pct"]) - (expected - 1) * 100) < Decimal("1e-24")
+    assert abs(Decimal(linked["annualized_equivalent_pct"]) - (expected ** Decimal("91.25") - 1) * 100) < Decimal("1e-20")
+    assert [part["closing_external_flow_cad"] for part in linked["subperiods"]] == ["500", "-200"]
+    assert [mark["status"] for mark in linked["valuation_coverage"]] == ["available"] * 3
+    assert linked["modified_dietz_estimate"] is None and linked["issues"] == []
+
+
+def test_partial_or_conflicting_interim_evidence(run_period, tmp_path):
+    def result(file):
+        return run_period("--time-weighted-return", "--interim-positions", "2024-01-09", str(file),
+                          "--interim-cash-statement", "2024-01-09", str(LAST / "cash-2024-01-09.csv"))["time_weighted_return"]
+    path = tmp_path / "holdings.csv"
+    rows = (LAST / "positions-2024-01-09.csv").read_text()
+    path.write_text(rows.replace("CAD,1850", "CAD,"))
+    missing_price = result(path)
+    assert missing_price["valuation_coverage"][1]["issues"] == ["missing_market_value:FUND-A"]
+    assert missing_price["period_return_pct"] is None
+    assert missing_price["modified_dietz_estimate"]["status"] == "estimated"
+    path.write_text(rows.replace("FUND-A,10", "FUND-A,9"))
+    conflict = result(path)
+    assert conflict["period_return_pct"] is None and conflict["modified_dietz_estimate"]["period_return_pct"] is None
+    assert conflict["modified_dietz_estimate"]["issues"] == ["interim_reconciliation_discrepancy"]
+
+
+def test_missing_cash_or_flow_fx_withholds_both_results(run_period, tmp_path):
+    unknown_cash = run_period("--time-weighted-return", statements=False)["time_weighted_return"]
+    assert unknown_cash["period_return_pct"] is None and unknown_cash["modified_dietz_estimate"]["period_return_pct"] is None
+    files = extra_export(tmp_path, ["USD funding,,2024-01-09,2024-01-09,USD,Deposit,0,USD,0,10"])
+    missing_fx = run_period("--time-weighted-return", "--opening-cash", "USD=0", files=files,
+                            statements=False, rates={date(2024, 1, 12): Decimal("1.25")})["time_weighted_return"]
+    estimate = missing_fx["modified_dietz_estimate"]
+    assert missing_fx["period_return_pct"] is None and estimate["status"] == "unavailable"
+    assert "missing_external_flow_fx:2024-01-09" in estimate["issues"]
+
+
+@pytest.mark.parametrize("arguments", [
+    ["--interim-positions", "2024-01-08", "unused.csv"],
+    ["--interim-positions", "2024-01-13", "unused.csv"],
+    ["--interim-positions", "2024-01-09", "first.csv", "--interim-positions", "2024-01-09", "second.csv"],
+    ["--interim-cash-statement", "2024-01-09", "unused.csv"],
+    ["--interim-positions", "2024-01-09", str(FIRST / "positions.csv"),
+     "--interim-cash-statement", "2024-01-09", str(FIRST / "cash.csv")],
+])
+def test_time_weighted_cli_rejects_invalid_dates_or_inputs(run_period, capsys, arguments):
+    with pytest.raises(SystemExit) as error:
+        run_period("--time-weighted-return", *arguments)
+    assert error.value.code == 2 and not capsys.readouterr().out
+
+
+def test_usd_flows_and_holdings_share_dated_cad_basis(run_period, tmp_path):
+    files = extra_export(tmp_path, [
+        "USD funding,,2024-01-09,2024-01-09,USD,Deposit,0,USD,0,40",
+        "USD withdrawal,,2024-01-12,2024-01-12,USD,Withdraw,0,USD,0,-20",
+    ])
+    twr = run_period(
+        "--time-weighted-return", "--opening-cash", "USD=0",
+        "--interim-positions", "2024-01-09", str(LAST / "positions-2024-01-09.csv"),
+        "--interim-positions", "2024-01-11", str(FIRST / "positions.csv"),
+        statements=False, files=files, rates={date(2024, 1, 9): Decimal("1.25"), date(2024, 1, 12): Decimal("1.30")},
+    )["time_weighted_return"]
+    assert twr["unused_nonflow_dates"] == ["2024-01-11"]
+    assert [Decimal(p["closing_external_flow_cad"]) for p in twr["subperiods"]] == [550, -226]
+    assert abs(Decimal(twr["period_return_pct"]) - (Decimal("1.01") * 10742 / 10650 - 1) * 100) < Decimal("1e-24")
+    assert twr["modified_dietz_estimate"] is None
