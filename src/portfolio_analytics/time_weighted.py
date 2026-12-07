@@ -13,6 +13,7 @@ def _coverage(endpoint: dict) -> dict:
         "date": endpoint["as_of"], "value_cad": endpoint["value_cad"],
         "status": "unusable" if issues or endpoint["value_cad"] is None else "available",
         "positions_source": endpoint["positions_source"], "cash_basis": endpoint["cash_basis"],
+        "valuation_basis": endpoint.get("valuation_basis", "broker_reference"),
         "cash_statement": endpoint["cash_statement"], "fx_observation": endpoint["fx_observation"],
         "issues": issues,
     }
@@ -126,6 +127,8 @@ def time_weighted_report(whole: dict, periods: list[dict] | None = None) -> dict
                 "closing_external_flow_cad": net_flow, "closing_before_flow_cad": before_flow,
                 "opening_positions_source": opening["positions_source"],
                 "closing_positions_source": closing["positions_source"],
+                "opening_valuation_basis": coverage[first]["valuation_basis"],
+                "closing_valuation_basis": coverage[last]["valuation_basis"],
                 "opening_cash_basis": opening["cash_basis"], "closing_cash_basis": closing["cash_basis"],
                 "cash_reconciliation": period["cash_reconciliation"],
                 "external_flows": period["external_flows"], "missing_valuation_dates": gaps,

@@ -12,7 +12,7 @@ from portfolio_analytics.ledger import CURRENCIES, ZERO, CashSummary, PositionCo
 @dataclass(frozen=True)
 class ReportedPosition:
     quantity: Decimal
-    source_line: int
+    source_line: int | None
     currency: str | None = None
     market_value: Decimal | None = None
 
@@ -25,12 +25,15 @@ def value_settled_snapshot(
     *,
     lookup_usd_cad: Callable[[date], FxObservation | None],
     same_day_observed_cash: dict[str, Decimal],
+    reconstructed: bool = False,
+    missing_price_reasons: dict[str, str] | None = None,
 ) -> dict:
     """Value normalized inputs from one account, one cutoff and one settled basis."""
     amounts = [(p.currency, p.market_value) for p in positions.values()]
     amounts.extend((currency, cash[currency].calculated_ending) for currency in CURRENCIES)
     amounts.extend((currency, cash[currency].statement_ending) for currency in CURRENCIES)
-    if any(currency not in CURRENCIES for currency, _ in amounts):
+    if any(currency not in CURRENCIES and not (reconstructed and currency is None and amount is None)
+           for currency, amount in amounts):
         raise ValueError("Expected a reported CAD or USD denomination for each amount.")
     fx_required = any(
         currency == "USD" and amount is not None and amount != ZERO for currency, amount in amounts
@@ -52,7 +55,8 @@ def value_settled_snapshot(
         cad = in_cad(position.market_value, position.currency)
         holdings[symbol] = {**asdict(position), "value_cad": cad}
         if position.market_value is None:
-            issues.append(f"missing_market_value:{symbol}")
+            reason = (missing_price_reasons or {}).get(symbol, "missing_market_value")
+            issues.append(f"{reason}:{symbol}")
         elif cad is None and "missing_dated_usd_cad_rate" not in issues:
             issues.append("missing_dated_usd_cad_rate")
         if cad is not None:
@@ -82,6 +86,9 @@ def value_settled_snapshot(
             "amount": selected, "source": source if selected is not None else "unknown",
             "value_cad": selected_cad, "reconciliation_status": summary.status,
         }
+        if summary.calculation_anchor:
+            cash_rows[currency]["calculation_anchor"] = summary.calculation_anchor
+            snapshot_rows[currency]["calculation_anchor"] = summary.calculation_anchor
         for amount, value, problems in (
             (balance, cad, issues), (selected, selected_cad, snapshot_issues),
         ):
@@ -92,8 +99,12 @@ def value_settled_snapshot(
             if amount is not None and currency in same_day_observed_cash:
                 if amount != same_day_observed_cash[currency]:
                     problems.append(f"cash_discrepancy:{currency}")
-        if summary.status == "statement_mismatch" and f"cash_discrepancy:{currency}" not in issues:
-            issues.append(f"cash_discrepancy:{currency}")
+        if summary.status == "statement_mismatch":
+            discrepancy = f"cash_discrepancy:{currency}"
+            if discrepancy not in issues:
+                issues.append(discrepancy)
+            if reconstructed and discrepancy not in snapshot_issues:
+                snapshot_issues.append(discrepancy)
 
     subtotal = sum(valued, ZERO) if valued else None
     cash_sources = {row["source"] for row in snapshot_rows.values()}
@@ -107,10 +118,12 @@ def value_settled_snapshot(
     if not snapshot_issues:
         snapshot_total = holdings_cad + sum(row["value_cad"] for row in snapshot_rows.values())
     return {
-        "as_of": as_of, "basis": "reported_holdings_and_calculated_settled_cash",
+        "as_of": as_of, "valuation_basis": "reconstructed" if reconstructed else "broker_reference",
+        "basis": ("settled_units_at_as_traded_close" if reconstructed else "reported_holdings_and_calculated_settled_cash"),
         "holdings": holdings, "cash": cash_rows,
         "fx_required": fx_required, "fx_observation": asdict(rate) if rate else None,
-        "reported_holdings_cad": holdings_cad, "holdings_issues": holdings_issues,
+        "holdings_cad": holdings_cad, "holdings_issues": holdings_issues,
+        **({} if reconstructed else {"reported_holdings_cad": holdings_cad}),
         "valued_items_subtotal_cad": subtotal,
         "calculated_account_value_cad": None if issues else subtotal,
         "status": "incomplete" if issues else "calculated", "issues": issues,

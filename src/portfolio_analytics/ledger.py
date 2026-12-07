@@ -7,7 +7,10 @@ from datetime import date
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from portfolio_analytics.statements import CashStatement
 
 
 CURRENCIES = ("CAD", "USD")
@@ -40,6 +43,7 @@ class CashSummary:
     status: str
     movement_by_activity: dict[str, Decimal] = field(default_factory=dict)
     net_deposits: Decimal | None = None
+    calculation_anchor: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -200,6 +204,14 @@ class AccountLedger:
                 changes[row.symbol] += row.quantity
         return dict(changes)
 
+    def position_quantities(
+        self, as_of: date, *, opening: dict[str, Decimal], settled: bool,
+    ) -> dict[str, Decimal]:
+        quantities = opening.copy()
+        for symbol, change in self.position_changes(as_of, settled=settled).items():
+            quantities[symbol] = quantities.get(symbol, ZERO) + change
+        return quantities
+
     def reconcile_positions(
         self,
         reference: dict[str, Decimal],
@@ -209,9 +221,7 @@ class AccountLedger:
         settled: bool,
     ) -> list[PositionComparison]:
         """Compare quantities using opening units from before the loaded activity."""
-        calculated = opening.copy()
-        for symbol, change in self.position_changes(as_of, settled=settled).items():
-            calculated[symbol] = calculated.get(symbol, ZERO) + change
+        calculated = self.position_quantities(as_of, opening=opening, settled=settled)
 
         open_symbols = {symbol for symbol, quantity in calculated.items() if quantity}
         comparisons = []
@@ -234,6 +244,7 @@ class AccountLedger:
         *,
         opening: dict[str, Decimal] | None = None,
         statement: dict[str, Decimal] | None = None,
+        prior_statement: "CashStatement | None" = None,
     ) -> dict[str, CashSummary]:
         """Compare provisional postings with optional settled statement balances.
 
@@ -242,10 +253,15 @@ class AccountLedger:
         """
         opening = opening or {}
         statement = statement or {}
+        if prior_statement and (prior_statement.scope != self.scope or prior_statement.as_of >= as_of):
+            raise ValueError("Cash anchor must be an earlier statement for the same account.")
         by_currency = {currency: defaultdict(Decimal) for currency in CURRENCIES}
+        since_statement = defaultdict(Decimal)
         for _, row in self.reviewed_rows():
             if row.settlement_date <= as_of:
                 by_currency[row.account_currency][row.event_type] += row.settlement_amount
+                if prior_statement and row.settlement_date > prior_statement.as_of:
+                    since_statement[row.account_currency] += row.settlement_amount
 
         result = {}
         for currency in CURRENCIES:
@@ -256,8 +272,16 @@ class AccountLedger:
                 net_deposits = by_activity.get("deposit", ZERO) + by_activity.get("withdrawal", ZERO)
             reported = statement.get(currency)
             calculated = None
+            anchor = None
             if currency in opening:
                 calculated = opening[currency] + (movement if movement is not None else ZERO)
+            elif prior_statement and currency in prior_statement.balances:
+                base = prior_statement.balances[currency]
+                calculated = base + since_statement[currency]
+                anchor = {
+                    "as_of": prior_statement.as_of, "amount": base, "filename": prior_statement.filename,
+                    "source_line": prior_statement.source_lines[currency], "settled_movement": since_statement[currency],
+                }
             difference = None
             status = "statement_only" if reported is not None else "unverified"
             if calculated is not None and reported is not None:
@@ -271,5 +295,6 @@ class AccountLedger:
                 status=status,
                 movement_by_activity=by_activity,
                 net_deposits=net_deposits,
+                calculation_anchor=anchor,
             )
         return result

@@ -18,6 +18,7 @@ import sys
 from portfolio_analytics.allocation import allocation_report
 from portfolio_analytics.distributions import distribution_report
 from portfolio_analytics.fx import DEFAULT_DB, FxObservation, lookup_rate
+from portfolio_analytics.historical_valuation import HistoricalCloses, compare_holdings, reconstruct_settled_snapshot
 from portfolio_analytics.ledger import (
     AccountLedger, AccountScope, CashSummary, CURRENCIES, PositionComparison,
     SourceRow, Transaction, ZERO,
@@ -192,30 +193,44 @@ def _select_sources(labels: list[str], sources: list[SourceRow]) -> set[SourceRo
     return selected
 
 
-def _compare_reference(
-    ledger: AccountLedger, path: Path, as_of: date, opening_positions: dict[str, Decimal],
+def _dated_holdings(
+    ledger: AccountLedger, path: Path | None, as_of: date, opening_positions: dict[str, Decimal],
     *, settled: bool, with_values: bool, cash: dict[str, CashSummary],
     statement: CashStatement | None, observed_cash: dict[str, Decimal],
     lookup_usd_cad: Callable[[date], FxObservation | None],
+    history: HistoricalCloses | None, opening_file: Path | None,
 ) -> tuple[list[PositionComparison], dict | None]:
-    positions = _read_positions(path, with_values=with_values)
-    quantities = {symbol: row.quantity for symbol, row in positions.items()}
-    comparisons = ledger.reconcile_positions(
-        quantities, as_of, opening=opening_positions, settled=settled,
+    cash_source = {"filename": statement.filename, "source_lines": statement.source_lines} if statement else None
+    comparisons = []
+    reference = None
+    if path is not None:
+        positions = _read_positions(path, with_values=with_values)
+        quantities = {symbol: row.quantity for symbol, row in positions.items()}
+        comparisons = ledger.reconcile_positions(quantities, as_of, opening=opening_positions, settled=settled)
+        if with_values:
+            reference = value_settled_snapshot(
+                as_of, positions, comparisons, cash, lookup_usd_cad=lookup_usd_cad, same_day_observed_cash=observed_cash,
+            )
+            reference.update(
+                scope=asdict(ledger.scope), positions_source=path.name, reference_date_basis="user_supplied",
+                position_exceptions=[asdict(row) for row in comparisons if row.status != "match"],
+            )
+            if cash_source:
+                reference["cash_statement"] = cash_source
+    if history is None:
+        return comparisons, reference
+
+    marked = reconstruct_settled_snapshot(
+        ledger, as_of, history, opening_positions, cash, opening_source=opening_file.name if opening_file else None,
+        lookup_usd_cad=lookup_usd_cad, observed_cash=observed_cash,
     )
-    if not with_values:
-        return comparisons, None
-    value = value_settled_snapshot(
-        as_of, positions, comparisons, cash, lookup_usd_cad=lookup_usd_cad,
-        same_day_observed_cash=observed_cash,
-    )
-    value.update(
-        scope=asdict(ledger.scope), positions_source=path.name, reference_date_basis="user_supplied",
-        position_exceptions=[asdict(row) for row in comparisons if row.status != "match"],
-    )
-    if statement:
-        value["cash_statement"] = {"filename": statement.filename, "source_lines": statement.source_lines}
-    return comparisons, value
+    if cash_source:
+        marked["cash_statement"] = cash_source
+    if reference is None:
+        return comparisons, marked
+    marked["broker_comparison"] = compare_holdings(marked, reference)
+    reference["reconstruction"] = marked
+    return comparisons, reference
 
 
 def _interim_files(entries: list[list[str]], start: date, end: date) -> dict[date, Path]:
@@ -229,36 +244,50 @@ def _interim_files(entries: list[list[str]], start: date, end: date) -> dict[dat
 
 
 def _performance_reports(args, ledger, closing_value, opening_positions, opening_cash, observed_cash,
-                         interim_files, interim_statements, lookup_usd_cad) -> dict:
-    def dated_value(day, positions_file, statement_file):
-        evidence = read_cash_statement(statement_file, ledger.scope, day) if statement_file else None
-        balances = ledger.cash_summary(day, opening=opening_cash, statement=evidence.balances if evidence else None)
-        _, value = _compare_reference(
+                         interim_files, interim_statements, lookup_usd_cad, history, start_statement) -> dict:
+    def dated_value(day, positions_file, evidence):
+        balances = ledger.cash_summary(
+            day, opening=opening_cash, statement=evidence.balances if evidence else None,
+            prior_statement=start_statement if history and day > args.period_start else None,
+        )
+        _, value = _dated_holdings(
             ledger, positions_file, day, opening_positions, settled=True, with_values=True,
-            cash=balances, statement=evidence, lookup_usd_cad=lookup_usd_cad,
+            cash=balances, statement=evidence, lookup_usd_cad=lookup_usd_cad, history=history,
+            opening_file=args.opening_positions,
             observed_cash=observed_cash if args.observed_on == day else {},
         )
         return value
 
-    opening = dated_value(args.period_start, args.start_positions, args.start_cash_statement)
+    opening = dated_value(args.period_start, args.start_positions, start_statement)
     whole = period_change_report(ledger, opening, closing_value, lookup_usd_cad=lookup_usd_cad)
     result = {"period_change": whole}
+    values = [opening, closing_value]
     if args.money_weighted_return:
         result["money_weighted_return"] = money_weighted_report(whole)
     if args.time_weighted_return:
         flow_days = {flow["settlement_date"] for flow in whole["external_flows"]}
-        supplied_flow_days = sorted(interim_files.keys() & flow_days)
+        interior = flow_days - {args.as_of}
+        if interim_statements.keys() - (interior | interim_files.keys()):
+            raise ValueError("An interim cash statement needs a flow date or dated positions.")
+        supplied_flow_days = sorted(interior if history else interim_files.keys() & interior)
         periods = None
         if supplied_flow_days:
             values = [opening]
             for day in supplied_flow_days:
-                values.append(dated_value(day, interim_files[day], interim_statements.get(day)))
+                evidence = (read_cash_statement(interim_statements[day], ledger.scope, day)
+                            if day in interim_statements else None)
+                values.append(dated_value(day, interim_files.get(day), evidence))
             values.append(closing_value)
             periods = [period_change_report(ledger, first, last, lookup_usd_cad=lookup_usd_cad)
                        for first, last in zip(values, values[1:])]
         twr = time_weighted_report(whole, periods)
         twr["unused_nonflow_dates"] = sorted(interim_files.keys() - flow_days)
         result["time_weighted_return"] = twr
+    if history:
+        result["historical_valuations"] = [
+            {"as_of": value["as_of"], "selected_basis": value["valuation_basis"],
+             "reconstruction": value.get("reconstruction", value)} for value in values
+        ]
     return result
 
 
@@ -278,6 +307,8 @@ def main() -> None:
     basis.add_argument("--settled-positions", action="store_true")
     basis.add_argument("--trade-date-positions", action="store_true")
     parser.add_argument("--positions-reference", type=Path)
+    parser.add_argument("--security-map", type=Path, help="CSV mapping broker symbols to listings for this period.")
+    parser.add_argument("--historical-closes", type=Path, help="CSV of dated as-traded closes with source and currency.")
     parser.add_argument("--valuation", action="store_true",
                         help="Value a dated settled holdings reference and reconstructed cash in CAD.")
     parser.add_argument("--allocation", action="store_true",
@@ -291,7 +322,7 @@ def main() -> None:
     parser.add_argument("--interim-positions", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
                         help="Settled holdings on an intermediate date. Repeat for additional dates.")
     parser.add_argument("--interim-cash-statement", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
-                        help="Optional same-day cash statement for an interim positions export.")
+                        help="Optional same-day settled cash for an interim valuation.")
     parser.add_argument("--start-positions", type=Path, help="Settled holdings export on --period-start.")
     parser.add_argument("--start-cash-statement", type=Path,
                         help="Optional settled cash statement for the opening snapshot.")
@@ -308,21 +339,24 @@ def main() -> None:
     parser.add_argument("--cash-statement", type=Path,
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
-    if args.money_weighted_return and args.period_start is None:
-        parser.error("--money-weighted-return requires --period-start and its dated holdings reference.")
-    if args.time_weighted_return and args.period_start is None:
-        parser.error("--time-weighted-return requires --period-start and its dated holdings reference.")
+    if bool(args.security_map) != bool(args.historical_closes):
+        parser.error("Use --security-map and --historical-closes together.")
+    if (args.money_weighted_return or args.time_weighted_return) and args.period_start is None:
+        parser.error("A return calculation requires --period-start.")
     if (args.interim_positions or args.interim_cash_statement) and not args.time_weighted_return:
         parser.error("Interim references require --time-weighted-return.")
-    if bool(args.period_start) != bool(args.start_positions):
-        parser.error("Use --period-start and --start-positions together.")
+    if args.start_positions and not args.period_start:
+        parser.error("--start-positions requires --period-start.")
+    if args.period_start and not (args.start_positions or args.historical_closes):
+        parser.error("Supply --start-positions or historical closes for the opening date.")
     if args.start_cash_statement and not args.period_start:
         parser.error("--start-cash-statement requires --period-start.")
     if args.period_start and (not args.as_of or args.period_start >= args.as_of):
         parser.error("--period-start must precede an explicit --as-of date.")
-    needs_valuation = args.valuation or args.allocation or args.period_start is not None
-    if needs_valuation and not (args.positions_reference and args.settled_positions):
-        parser.error("Valuation and allocation require --positions-reference and --settled-positions.")
+    needs_valuation = bool(args.valuation or args.allocation or args.period_start or args.historical_closes)
+    has_holdings = bool(args.positions_reference or args.historical_closes)
+    if needs_valuation and not (has_holdings and args.settled_positions):
+        parser.error("Valuation requires --settled-positions and a positions reference or historical closes.")
     if bool(args.observed_cash) != bool(args.observed_on):
         parser.error("Use --observed-cash and --observed-on together.")
     if args.cash_statement and args.as_of is None:
@@ -332,23 +366,25 @@ def main() -> None:
         observed_cash = _cash_amounts(args.observed_cash)
         interim_files = _interim_files(args.interim_positions, args.period_start, args.as_of)
         interim_statements = _interim_files(args.interim_cash_statement, args.period_start, args.as_of)
-        if interim_statements.keys() - interim_files.keys():
+        if not args.historical_closes and interim_statements.keys() - interim_files.keys():
             raise ValueError("An interim cash statement requires positions for the same date.")
     except ValueError as error:
         parser.error(str(error))
-    if args.positions_reference:
+    if has_holdings:
         if args.as_of is None or not (args.settled_positions or args.trade_date_positions):
-            parser.error("A positions reference requires --as-of and an explicit position basis.")
+            parser.error("Dated holdings require --as-of and an explicit position basis.")
         if not (args.opening_positions or args.assume_zero_opening):
             parser.error("Use --opening-positions or --assume-zero-opening.")
     elif args.opening_positions or args.assume_zero_opening:
-        parser.error("Opening positions options require --positions-reference.")
+        parser.error("Opening positions options require a positions reference or historical closes.")
     try:
         ledger = ScotiaLedger(owner=args.owner, account=args.account)
         statement = (
             read_cash_statement(args.cash_statement, ledger.scope, args.as_of)
             if args.cash_statement else None
         )
+        start_statement = (read_cash_statement(args.start_cash_statement, ledger.scope, args.period_start)
+                           if args.start_cash_statement else None)
         for path in args.csv:
             ledger.import_csv(path)
     except (OSError, ValueError) as error:
@@ -380,6 +416,7 @@ def main() -> None:
         parser.exit(2)
     cash = ledger.cash_summary(
         as_of, opening=opening_cash, statement=statement.balances if statement else None,
+        prior_statement=start_statement if args.historical_closes else None,
     )
     report = {
         "scope": asdict(ledger.scope),
@@ -427,15 +464,17 @@ def main() -> None:
             "same_date": args.observed_on == as_of,
             "currencies": observations,
         }
-    if args.positions_reference:
+    if has_holdings:
         try:
             opening_positions = (
                 read_position_quantities(args.opening_positions) if args.opening_positions else {}
             )
             lookup_usd_cad = cache(partial(lookup_rate, args.fx_db))
-            comparisons, closing_value = _compare_reference(
+            history = HistoricalCloses.read(args.security_map, args.historical_closes) if args.historical_closes else None
+            comparisons, closing_value = _dated_holdings(
                 ledger, args.positions_reference, as_of, opening_positions, settled=args.settled_positions,
                 with_values=needs_valuation, cash=cash, statement=statement, lookup_usd_cad=lookup_usd_cad,
+                history=history, opening_file=args.opening_positions,
                 observed_cash=observed_cash if args.observed_on == as_of else {},
             )
             if closing_value is not None:
@@ -445,17 +484,17 @@ def main() -> None:
                 if args.period_start:
                     report.update(_performance_reports(
                         args, ledger, closing_value, opening_positions, opening_cash, observed_cash,
-                        interim_files, interim_statements, lookup_usd_cad,
+                        interim_files, interim_statements, lookup_usd_cad, history, start_statement,
                     ))
         except (OSError, ValueError, sqlite3.Error) as error:
             parser.exit(2, f"Reconciliation failed: {error}\n")
-        report["positions_reconciliation"] = {
-            "opening_basis": "provided_positions" if args.opening_positions else "assumed_zero",
-            "account_scope": "user_supplied_unverified",
-            "symbol_basis": "broker_symbol",
-            "counts": dict(Counter(row.status for row in comparisons)),
-            "positions": [asdict(row) for row in comparisons],
-        }
+        if args.positions_reference:
+            report["positions_reconciliation"] = {
+                "opening_basis": "provided_positions" if args.opening_positions else "assumed_zero",
+                "account_scope": "user_supplied_unverified", "symbol_basis": "broker_symbol",
+                "counts": dict(Counter(row.status for row in comparisons)),
+                "positions": [asdict(row) for row in comparisons],
+            }
     print(json.dumps(report, default=str, indent=2))
 
 

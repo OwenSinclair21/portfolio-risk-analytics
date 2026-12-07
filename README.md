@@ -386,6 +386,49 @@ weighted capital. Reconciliation discrepancies or missing endpoint or flow
 amounts keep the estimate unavailable. The source describes the valuation
 and geometric linking method. [GIPS calculation methodology](https://www.gipsstandards.org/wp-content/uploads/2021/03/calculation_methodology_gs_2011.pdf)
 
+### Reconstruct a missing valuation from closing prices
+
+Run the **fictional demo account** from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe .\examples\historical_valuation_demo.py
+```
+
+On January 9 the ledger holds 10 FUND-A units at CAD 185 and 40 FUND-B units
+at CAD 181.25. That gives CAD 9,100 in securities. Settled cash adds CAD 1,500,
+including that day's deposit. The USD balance rolls forward from a dated zero
+balance. The CAD 10,600 reconstruction supports the four-day linked return of
+1.8575%. The demo reruns with a broker checkpoint and then with a missing close.
+
+For a local account, add both options to the settled importer command.
+
+| Option | CSV columns | Meaning |
+| --- | --- | --- |
+| `--security-map PATH` | `broker,broker_symbol,venue,ticker,currency` | One reviewed listing per broker symbol for the period. The Scotia broker key is `scotia_itrade`. Split the period if the mapping changes. |
+| `--historical-closes PATH` | `date,venue,ticker,currency,close,price_basis,source` | One positive, as-traded closing price per listing and trading date. Use `YYYY-MM-DD`, `as_traded_close`, and the provider or source reference. |
+
+The [synthetic mapping](tests/fixtures/period/security-map.csv) and [synthetic closes](tests/fixtures/period/closes.csv)
+show both layouts. These are local inputs for this milestone. Verify a provider's
+price-adjustment convention before using its data. The development backtest uses
+dividend-adjusted prices. The account ledger already includes posted distributions
+and requires actual prices and the share units applicable on each date.
+
+Use `--as-of` for a single day, or add `--period-start` and `--time-weighted-return`
+to reconstruct the endpoints and intermediate deposit or withdrawal dates. Supply
+settled activity covering the requested interval and a known opening position basis.
+Keep personal files outside Git. A supplied positions reference remains primary.
+The report compares quantities and CAD security values by symbol and shows the
+signed difference (reconstruction minus broker). The two valuations share cash
+inputs, so the independent comparison covers securities. A partial or contradictory
+broker reference stays visible for review.
+
+Each cash currency needs its own evidence. In historical mode an opening-date
+cash statement can establish a currency balance when the earlier opening amount
+is unknown. Only later settlements contribute to its roll-forward. The report
+records the statement date, line and subsequent movement. Required USD values
+use the exact valuation date's local FX observation. An absent close on a weekend,
+an unknown listing or a missing balance leaves the affected value unavailable.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions

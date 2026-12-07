@@ -20,7 +20,7 @@ def allocation_report(valuation: dict) -> dict:
     """Use the unrounded snapshot amounts, including the snapshot's selected cash sources."""
     snapshot = valuation["account_snapshot"]
     whole = _denominator(snapshot["value_cad"], snapshot["issues"])
-    invested = _denominator(valuation["reported_holdings_cad"], valuation["holdings_issues"])
+    invested = _denominator(valuation.get("holdings_cad", valuation.get("reported_holdings_cad")), valuation["holdings_issues"])
     holdings = []
     for symbol, row in valuation["holdings"].items():
         amount = row["value_cad"]
@@ -35,6 +35,7 @@ def allocation_report(valuation: dict) -> dict:
     ]
     return {
         "as_of": valuation["as_of"], "default_measure": "whole_account_pct",
+        "valuation_basis": valuation.get("valuation_basis", "broker_reference"),
         "denominators": {
             "whole_account": {**whole, "cash_basis": snapshot["cash_basis"]},
             "invested_securities": invested,

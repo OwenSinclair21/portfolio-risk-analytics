@@ -20,6 +20,7 @@ For the latest tested milestone, supporting evidence and open work, read the [de
 - A two-date report calculates CAD investment gain or loss after external deposits and withdrawals. It uses settled account snapshots, source rows and exact-date FX for external flows. It shows cash discrepancies and withholds earnings when evidence is incomplete or inconsistent.
 - Money-weighted returns use the same reconciled period and dated external flows. Both the selected-period percentage and its 365-day annualized equivalent are displayed, including for short periods. The report explains missing inputs and cases where a unique rate cannot be established.
 - Time-weighted returns link reconciled intervals under the end-of-settlement-day flow convention. The report shows valuation coverage by date. Missing interim flow-day valuations can support a separately labeled Modified Dietz estimate when endpoint values and reviewed flows are complete and consistent.
+- Historical valuation can reconstruct a selected close or the dates required for a return from reviewed settled units, dated as-traded prices and currency-specific cash. A supplied broker holdings reference takes precedence and exposes per-security differences. A missing input is reported with the affected date. [Runnable example](../examples/historical_valuation_demo.py)
 
 ## Portfolio X-Ray
 
@@ -30,6 +31,8 @@ Roll up by a consistent sector taxonomy and specify the country basis, such as c
 ## Planned architecture and roadmap
 
 Keep broker adapters, accounting, market and constituent data, and deterministic analytics in separate Python modules. Reuse the optimizer and backtester. The proposed web stack is FastAPI, PostgreSQL, and React with TypeScript. Both the dashboard and the eventual AI analyst should consume the same validated calculations and receive structured results with dates, sources, assumptions, and coverage.
+
+The intended account experience is one initial read-only link with automatic daily updates and reauthorization when required. CSV import is the current entry point and can later supply older history. Test a provider's TFSA transaction history, cash by currency, corrections and refresh reliability against the same ledger before adopting it. Expose separate dates for account activity, prices, FX and issuer holdings so both the dashboard and the analyst can describe data freshness. Automated brokerage and equity-price feeds are planned.
 
 1. **Brokerage accounting.** Validate overlapping exports and opening balances against dated statements. Reconcile positions and CAD/USD cash, then add proven support for FX legs, fees, reinvestments, and corporate actions.
 2. **Personal dashboard.** Surface the backend's holdings, CAD valuations, allocations, dollar gains, money-weighted and time-weighted returns, and valuation coverage. Add risk, attribution and benchmarks as the history supports them.

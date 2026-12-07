@@ -2,6 +2,13 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-07 · Historical valuation from settled holdings
+
+- **Delivered.** The broker-neutral valuation engine uses exact-date closing prices keyed by venue, ticker and currency. The importer can value a single date or reconstruct the dates required for performance. Each holding records its opening units, settled change, price source and source line. [Engine](../src/portfolio_analytics/historical_valuation.py) · [Runnable demo](../examples/historical_valuation_demo.py)
+- **Financial decision.** A fully supported reconstructed value may feed returns. A supplied broker reference takes precedence. The report shows each security's quantity and signed CAD value difference, including holdings present on one side only. Cash evidence is separate. An opening-date statement can support later calculated cash by applying reviewed settlements after its cutoff.
+- **Verified.** The full suite passed **164 tests**, including 20 new synthetic cases. The fictional deposit-day reconstruction produced CAD 10,600 and a linked four-day return of 1.8575%. Removing one close withheld the linked return and produced a separately labeled 1.8313% Modified Dietz estimate. Tests cover exact listing identity and dates, wrong price basis, dated FX, missing or conflicting cash, broker precedence and offsetting discrepancies. [Integration and input tests](../tests/test_historical_valuation.py)
+- **Next.** Validate an independent source of as-traded closes, automate local price ingestion with provenance and check real holdings against a dated broker export locally. The current tests establish the calculation on synthetic data. Personal historical performance, live account linking and corporate-action coverage remain open.
+
 ## 2026-12-07 · Time-weighted returns and valuation coverage
 
 - **Delivered.** Added a broker-neutral return calculation and a Scotia CLI workflow that reports which external-flow dates have usable CAD valuations. The report retains source references, dated FX, cash reconciliation and each interval's growth. [Calculation](../src/portfolio_analytics/time_weighted.py) · [Importer integration tests](../tests/test_period_change.py)

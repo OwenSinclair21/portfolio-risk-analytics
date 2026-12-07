@@ -14,8 +14,9 @@ def _endpoint(valuation: dict) -> dict:
     return {
         "as_of": valuation["as_of"], "value_cad": snapshot["value_cad"],
         "positions_source": valuation["positions_source"],
+        "valuation_basis": valuation.get("valuation_basis", "broker_reference"),
         "position_exceptions": valuation["position_exceptions"],
-        "holdings_cad": valuation["reported_holdings_cad"],
+        "holdings_cad": valuation.get("holdings_cad", valuation.get("reported_holdings_cad")),
         "cash": snapshot["cash"], "cash_basis": snapshot["cash_basis"],
         "cash_statement": valuation.get("cash_statement"),
         "fx_observation": valuation["fx_observation"], "issues": snapshot["issues"],
