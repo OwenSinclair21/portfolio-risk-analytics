@@ -429,6 +429,26 @@ records the statement date, line and subsequent movement. Required USD values
 use the exact valuation date's local FX observation. An absent close on a weekend,
 an unknown listing or a missing balance leaves the affected value unavailable.
 
+### Reconcile a confirmed share split
+
+```powershell
+.\.venv\Scripts\python.exe .\examples\split_demo.py
+```
+
+In the fictional account, 10 shares at CAD 180 become 40 shares at CAD 45.
+Both positions are worth CAD 1,800. The split changes units at the start of
+the effective date. It produces zero external cash flow and zero gain by itself.
+
+Supply a private `--confirmed-splits PATH` file alongside the settled holdings
+inputs when account and issuer evidence establish a split. Use the first date
+on which the new units trade and the broker's symbol. The opening quantities
+must precede the supplied confirmations and trades. The report identifies the
+source row, new-to-old ratio, units before and after, and the separate changes
+from trades and splits. A fractional entitlement, reported or unknown cash in
+lieu, or an execution before the split that settles on or after its effective
+date returns `review_required`. The importer does not infer splits from prices.
+[Synthetic confirmation layout](tests/fixtures/splits/confirmed.csv)
+
 ### Check coverage without printing account records
 
 To inspect an account offline, add `--coverage-only` to a settled valuation or

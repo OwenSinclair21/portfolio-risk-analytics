@@ -1,0 +1,5 @@
+date,venue,ticker,currency,close,price_basis,source
+2024-01-08,XTSE,DEMO-A,CAD,180,as_traded_close,fictional split example
+2024-01-08,XTSE,DEMO-B,CAD,180,as_traded_close,fictional split example
+2024-01-09,XTSE,DEMO-A,CAD,45,as_traded_close,fictional split example
+2024-01-09,XTSE,DEMO-B,CAD,180,as_traded_close,fictional split example

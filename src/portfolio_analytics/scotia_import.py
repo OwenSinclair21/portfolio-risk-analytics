@@ -21,11 +21,12 @@ from portfolio_analytics.fx import DEFAULT_DB, FxObservation, lookup_rate
 from portfolio_analytics.historical_valuation import HistoricalCloses, compare_holdings, reconstruct_settled_snapshot
 from portfolio_analytics.ledger import (
     AccountLedger, AccountScope, CashSummary, CURRENCIES, PositionComparison,
-    SourceRow, Transaction, ZERO,
+    SourceRow, SplitReviewRequired, Transaction, ZERO,
 )
 from portfolio_analytics.money_weighted import money_weighted_report
 from portfolio_analytics.period_change import period_change_report
 from portfolio_analytics.statements import CashStatement, read_cash_statement
+from portfolio_analytics.splits import read_confirmations
 from portfolio_analytics.time_weighted import time_weighted_report
 from portfolio_analytics.valuation import ReportedPosition, value_settled_snapshot
 from portfolio_analytics.valuation_coverage import coverage_summary
@@ -309,6 +310,7 @@ def main() -> None:
     basis.add_argument("--settled-positions", action="store_true")
     basis.add_argument("--trade-date-positions", action="store_true")
     parser.add_argument("--positions-reference", type=Path)
+    parser.add_argument("--confirmed-splits", type=Path, help="Local account-scoped confirmations of dated share splits.")
     parser.add_argument("--coverage-only", action="store_true",
                         help="Print aggregate evidence counts only. A mapping and prices are optional.")
     parser.add_argument("--security-map", type=Path, help="CSV mapping broker symbols to listings for this period.")
@@ -360,6 +362,8 @@ def main() -> None:
         parser.error("--period-start must precede an explicit --as-of date.")
     needs_valuation = bool(args.valuation or args.allocation or args.period_start or use_history)
     has_holdings = bool(args.positions_reference or use_history)
+    if args.confirmed_splits and not (has_holdings and args.settled_positions):
+        parser.error("--confirmed-splits requires dated holdings and --settled-positions.")
     if needs_valuation and not (has_holdings and args.settled_positions):
         parser.error("Valuation requires --settled-positions and a positions reference or historical closes.")
     if bool(args.observed_cash) != bool(args.observed_on):
@@ -392,6 +396,8 @@ def main() -> None:
                            if args.start_cash_statement else None)
         for path in args.csv:
             ledger.import_csv(path)
+        if args.confirmed_splits:
+            ledger.add_confirmed_splits(read_confirmations(args.confirmed_splits))
     except (OSError, ValueError) as error:
         if args.coverage_only:
             parser.exit(2, "Coverage unavailable: account inputs could not be read or validated.\n")
@@ -479,6 +485,13 @@ def main() -> None:
             opening_positions = (
                 read_position_quantities(args.opening_positions) if args.opening_positions else {}
             )
+            if args.confirmed_splits:
+                roll = ledger.position_rollforward(as_of, opening=opening_positions, settled=True)
+                report["confirmed_splits"] = roll.split_events
+                report["net_traded_units_as_posted"] = roll.traded
+                report["net_position_changes"] = {
+                    symbol: units - opening_positions.get(symbol, ZERO) for symbol, units in roll.quantities.items()
+                }
             lookup_usd_cad = cache(partial(lookup_rate, args.fx_db))
             history = None
             if args.security_map:
@@ -500,6 +513,11 @@ def main() -> None:
                         args, ledger, closing_value, opening_positions, opening_cash, observed_cash,
                         interim_files, interim_statements, lookup_usd_cad, history, start_statement,
                     ))
+        except SplitReviewRequired as error:
+            details = {"status": "review_required", "reason": "unresolved_split"}
+            if not args.coverage_only:
+                details["details"] = str(error)
+            parser.exit(2, json.dumps(details) + "\n")
         except (OSError, ValueError, sqlite3.Error) as error:
             if args.coverage_only:
                 parser.exit(2, "Coverage unavailable: reconciliation inputs could not be read or validated.\n")

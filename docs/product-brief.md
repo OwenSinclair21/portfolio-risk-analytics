@@ -24,6 +24,7 @@ For the latest tested milestone, supporting evidence and open work, read the [de
 
 - A public EODHD pilot downloads daily as-traded equity closes for selected US demo listings, preserves revisions locally and verifies the normalized CSV offline. Personal symbol lookups and production price licensing are pending.
 - Offline coverage reports can count holdings checks, exact-date price coverage and cash evidence by currency without printing account records.
+- A confirmed whole-unit split or reverse split updates settled positions before effective-day trades and flows through reconciliation, valuation and returns. Fractions, cash in lieu and crossing unsettled trades require review. [Synthetic demo](../examples/split_demo.py)
 
 ## Portfolio X-Ray
 

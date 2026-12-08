@@ -2,6 +2,13 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-07 · Confirmed settled share splits
+
+- **Delivered.** Account-scoped split confirmations now feed the same settled unit calculation used for broker reconciliation, allocation and returns. Reports show the evidence reference, source row, ratio and unit change separately from trades. [Ledger](../src/portfolio_analytics/ledger.py) · [Example confirmation](../tests/fixtures/splits/confirmed.csv)
+- **Decision.** Apply whole-unit ratios before effective-day trades. Require review for fractional holdings or entitlements, reported or unknown cash in lieu, and trades unsettled across the effective date. Account and source confirmation are explicit.
+- **Verified.** The full suite passed **194 tests**. In the fictional four-for-one demo, CAD 1,800 of securities remained CAD 1,800 with zero external flows and a 0% time-weighted return. Tests cover reverse splits, successive events, opening units, replay, foreign accounts and both return measures. [Tests](../tests/test_splits.py) · [Runnable demo](../examples/split_demo.py)
+- **Next.** Bind accounts' reconstructed prices to specific verified download revisions for offline replay and combine coverage across listings.
+
 ## 2026-12-07 · Offline brokerage evidence coverage
 
 - **Delivered.** Added an aggregate-only importer mode for a dated checkpoint or the dates required for a linked return. It counts matched quantities, reviewed mappings, available closes, CAD values, currency-specific cash sources and reconciliation outcomes. Account rows, holdings names, amounts and file paths stay out of the summary. [Coverage calculation](../src/portfolio_analytics/valuation_coverage.py)

@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import Decimal
 from hashlib import sha256
@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Protocol, TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from portfolio_analytics.splits import ConfirmedSplit
     from portfolio_analytics.statements import CashStatement
 
 
@@ -79,6 +80,18 @@ class SourceRow:
     line: int
 
 
+class SplitReviewRequired(ValueError):
+    """The supplied evidence cannot determine the post-split position."""
+
+
+@dataclass
+class PositionRollforward:
+    quantities: dict[str, Decimal]
+    traded: dict[str, Decimal]
+    split_changes: dict[str, Decimal]
+    split_events: list[dict]
+
+
 @dataclass(frozen=True)
 class TradeSettlement:
     source: SourceRow
@@ -103,6 +116,7 @@ class AccountLedger:
         self._scope = scope
         self._batches: dict[str, tuple[str, tuple[Transaction, ...]]] = {}
         self._review: dict[SourceRow, bool] = {}
+        self._splits: dict[tuple[str, date], ConfirmedSplit] = {}
 
     @property
     def scope(self) -> AccountScope:
@@ -207,10 +221,56 @@ class AccountLedger:
     def position_quantities(
         self, as_of: date, *, opening: dict[str, Decimal], settled: bool,
     ) -> dict[str, Decimal]:
+        return self.position_rollforward(as_of, opening=opening, settled=settled).quantities
+
+    def add_confirmed_splits(self, events: list["ConfirmedSplit"]) -> None:
+        confirmed = self._splits.copy()
+        for event in events:
+            if event.scope != self.scope:
+                raise ValueError("Split owner, broker and account must match the ledger.")
+            key = (event.symbol, event.effective_date)
+            if key in confirmed and confirmed[key] != event:
+                raise ValueError("More than one confirmation for the same symbol and split date.")
+            confirmed[key] = event
+        self._splits = confirmed
+
+    def position_rollforward(self, as_of: date, *, opening: dict[str, Decimal], settled: bool) -> PositionRollforward:
+        traded = self.position_changes(as_of, settled=settled)
         quantities = opening.copy()
-        for symbol, change in self.position_changes(as_of, settled=settled).items():
+        for symbol, change in traded.items():
             quantities[symbol] = quantities.get(symbol, ZERO) + change
-        return quantities
+        result = PositionRollforward(quantities, traded, {}, [])
+        events = sorted((e for e in self._splits.values() if e.effective_date <= as_of),
+                        key=lambda e: (e.effective_date, e.symbol))
+        if not events:
+            return result
+        if not settled:
+            raise ValueError("Confirmed splits require the settled position basis.")
+        trades = defaultdict(list)
+        for _, row in self.reviewed_rows():
+            if row.symbol and row.quantity:
+                trades[row.symbol].append(row)
+        for event in events:
+            symbol, day = event.symbol, event.effective_date
+            prior = opening.get(symbol, ZERO) + result.split_changes.get(symbol, ZERO)
+            source_label = f"{symbol} on {day} ({event.source.filename} line {event.source.line})"
+            for row in trades[symbol]:
+                if row.transaction_date < day <= row.settlement_date:
+                    raise SplitReviewRequired(f"Trade unsettled across split for {source_label}.")
+                if row.settlement_date < day:
+                    prior += row.quantity
+            if event.cash_in_lieu != "none":
+                raise SplitReviewRequired(f"Cash in lieu requires review for {source_label}.")
+            after, remainder = divmod(int(prior) * event.new_units, event.old_units)
+            if prior != int(prior) or remainder:
+                raise SplitReviewRequired(f"Fractional split units require review for {source_label}.")
+            change = Decimal(after) - prior
+            result.split_changes[symbol] = result.split_changes.get(symbol, ZERO) + change
+            if change:
+                quantities[symbol] = quantities.get(symbol, ZERO) + change
+            result.split_events.append({**asdict(event), "before_units": prior, "after_units": Decimal(after),
+                                        "unit_change": change})
+        return result
 
     def reconcile_positions(
         self,

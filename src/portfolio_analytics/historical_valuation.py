@@ -111,8 +111,8 @@ def reconstruct_settled_snapshot(
     cash: dict[str, CashSummary], *, opening_source: str | None,
     lookup_usd_cad: Callable[[date], FxObservation | None], observed_cash: dict[str, Decimal],
 ) -> dict:
-    quantities = ledger.position_quantities(as_of, opening=opening_positions, settled=True)
-    positions, evidence = history.mark_positions(ledger.scope.broker, as_of, quantities)
+    roll = ledger.position_rollforward(as_of, opening=opening_positions, settled=True)
+    positions, evidence = history.mark_positions(ledger.scope.broker, as_of, roll.quantities)
     value = value_settled_snapshot(
         as_of, positions, [], cash, lookup_usd_cad=lookup_usd_cad,
         same_day_observed_cash=observed_cash, reconstructed=True,
@@ -125,7 +125,11 @@ def reconstruct_settled_snapshot(
     )
     for symbol, row in value["holdings"].items():
         opening = opening_positions.get(symbol, ZERO)
-        row.update(evidence[symbol], opening_quantity=opening, settled_quantity_change=row["quantity"] - opening)
+        row.update(evidence[symbol], opening_quantity=opening, settled_quantity_change=roll.traded.get(symbol, ZERO))
+        if symbol in roll.split_changes:
+            row["split_quantity_change"] = roll.split_changes[symbol]
+    if roll.split_events:
+        value["confirmed_splits"] = roll.split_events
     return value
 
 
