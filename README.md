@@ -429,6 +429,22 @@ records the statement date, line and subsequent movement. Required USD values
 use the exact valuation date's local FX observation. An absent close on a weekend,
 an unknown listing or a missing balance leaves the affected value unavailable.
 
+### Download and verify public demo prices
+
+From the repository root, fetch the four available daily bars around Apple's 2020 split.
+
+```powershell
+$snapshot = .\.venv\Scripts\python.exe -m portfolio_analytics.eodhd sync AAPL.US --start 2020-08-27 --end 2020-09-01 | ConvertFrom-Json
+Import-Csv $snapshot.closes_path | Format-Table date,ticker,currency,close
+.\.venv\Scripts\python.exe -m portfolio_analytics.eodhd verify (Split-Path $snapshot.closes_path)
+```
+
+The downloader uses the public demo token. The response, dated request and normalized
+prices stay under the ignored `data/prices/` directory. You can pass the verified
+CSV to `--historical-closes`. Each snapshot describes the bars returned. Check
+each required valuation date before calculating a return. The provider's raw
+daily close uses the share units traded on that date. [EODHD methodology](https://eodhd.com/help/methodology)
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions

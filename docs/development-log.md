@@ -2,6 +2,12 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-07 · Public historical price pilot
+
+- **Delivered.** Download one reviewed public EODHD demo listing and date range, archive the response and produce the existing as-traded close CSV. An offline verifier reproduces the CSV from the archived bytes. Identical downloads reuse a snapshot and a changed response gets a new ID. [Importer](../src/portfolio_analytics/eodhd.py)
+- **Verified.** The full suite passed **176 tests**. A live request returned four daily bars around Apple's 2020 split. The raw close was USD 499.23 on August 28 and USD 129.04 on August 31, when four new units represented one pre-split unit. Tests cover adjusted-price substitution, malformed responses, concurrent replay, corrections and corruption. [Tests](../tests/test_eodhd.py) · [Provider methodology](https://eodhd.com/help/methodology) · [Issuer split history](https://investor.apple.com/dividend-history/)
+- **Scope and next work.** Only the public demo token and supported demo symbols are used. Preserve the distinction between a checked provider price and a checked account quantity. Measure broker comparison coverage offline before requesting personal price coverage.
+
 ## 2026-12-07 · Historical valuation from settled holdings
 
 - **Delivered.** The broker-neutral valuation engine uses exact-date closing prices keyed by venue, ticker and currency. The importer can value a single date or reconstruct the dates required for performance. Each holding records its opening units, settled change, price source and source line. [Engine](../src/portfolio_analytics/historical_valuation.py) · [Runnable demo](../examples/historical_valuation_demo.py)
