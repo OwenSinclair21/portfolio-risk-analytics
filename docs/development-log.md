@@ -2,6 +2,12 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-07 · Offline brokerage evidence coverage
+
+- **Delivered.** Added an aggregate-only importer mode for a dated checkpoint or the dates required for a linked return. It counts matched quantities, reviewed mappings, available closes, CAD values, currency-specific cash sources and reconciliation outcomes. Account rows, holdings names, amounts and file paths stay out of the summary. [Coverage calculation](../src/portfolio_analytics/valuation_coverage.py)
+- **Verified.** The full suite passed **181 tests**. The fictional two-security, three-date account produced six required security-date observations. Removing the close file preserved all six mappings and reduced priced observations to zero. An approved local account check ran offline. The repository contains synthetic examples and omits the private results. [Tests](../tests/test_valuation_coverage.py)
+- **Next.** Keep exact public price revisions traceable in valuations, and address changes in share units before deriving returns across corporate actions.
+
 ## 2026-12-07 · Public historical price pilot
 
 - **Delivered.** Download one reviewed public EODHD demo listing and date range, archive the response and produce the existing as-traded close CSV. An offline verifier reproduces the CSV from the archived bytes. Identical downloads reuse a snapshot and a changed response gets a new ID. [Importer](../src/portfolio_analytics/eodhd.py)

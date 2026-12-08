@@ -429,7 +429,22 @@ records the statement date, line and subsequent movement. Required USD values
 use the exact valuation date's local FX observation. An absent close on a weekend,
 an unknown listing or a missing balance leaves the affected value unavailable.
 
-### Download and verify public demo prices
+### Check coverage without printing account records
+
+To inspect an account offline, add `--coverage-only` to a settled valuation or
+time-weighted return command. It prints counts and cash evidence categories. A
+held security on three required dates counts as three observations. A mapping
+alone can be supplied to measure how many observations still need a close.
+Omitting both market inputs still checks quantities against a supplied broker
+reference. The summary's FX counts cover USD amounts already identified.
+
+Try the fictional closing-date check with no price inputs.
+
+```powershell
+.\.venv\Scripts\python.exe -m portfolio_analytics.scotia_import .\tests\fixtures\statement\transactions.csv .\tests\fixtures\period\activity.csv --as-of 2024-01-12 --positions-reference .\tests\fixtures\period\positions.csv --settled-positions --assume-zero-opening --coverage-only
+```
+
+### Public demo price snapshots
 
 From the repository root, fetch the four available daily bars around Apple's 2020 split.
 

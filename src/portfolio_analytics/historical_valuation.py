@@ -52,11 +52,11 @@ def _listing(row: dict, location: str) -> Listing:
 class HistoricalCloses:
     mappings: dict[tuple[str, str], Listing]
     closes: dict[tuple[date, Listing], Close]
-    mapping_file: str
-    price_file: str
+    mapping_file: str | None
+    price_file: str | None
 
     @classmethod
-    def read(cls, mapping_path: Path, price_path: Path) -> "HistoricalCloses":
+    def read(cls, mapping_path: Path, price_path: Path | None) -> "HistoricalCloses":
         mappings = {}
         for line, row in _rows(mapping_path, "broker broker_symbol venue ticker currency"):
             location = f"{mapping_path.name} line {line}"
@@ -66,6 +66,8 @@ class HistoricalCloses:
             mappings[key] = _listing(row, location)
 
         closes = {}
+        if price_path is None:
+            return cls(mappings, closes, mapping_path.name, None)
         for line, row in _rows(price_path, "date venue ticker currency close price_basis source"):
             location = f"{price_path.name} line {line}"
             if row["price_basis"] != "as_traded_close":

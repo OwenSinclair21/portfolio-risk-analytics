@@ -23,6 +23,7 @@ For the latest tested milestone, supporting evidence and open work, read the [de
 - Historical valuation can reconstruct a selected close or the dates required for a return from reviewed settled units, dated as-traded prices and currency-specific cash. A supplied broker holdings reference takes precedence and exposes per-security differences. A missing input is reported with the affected date. [Runnable example](../examples/historical_valuation_demo.py)
 
 - A public EODHD pilot downloads daily as-traded equity closes for selected US demo listings, preserves revisions locally and verifies the normalized CSV offline. Personal symbol lookups and production price licensing are pending.
+- Offline coverage reports can count holdings checks, exact-date price coverage and cash evidence by currency without printing account records.
 
 ## Portfolio X-Ray
 

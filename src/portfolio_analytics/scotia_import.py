@@ -28,6 +28,7 @@ from portfolio_analytics.period_change import period_change_report
 from portfolio_analytics.statements import CashStatement, read_cash_statement
 from portfolio_analytics.time_weighted import time_weighted_report
 from portfolio_analytics.valuation import ReportedPosition, value_settled_snapshot
+from portfolio_analytics.valuation_coverage import coverage_summary
 
 
 COLUMNS = (
@@ -229,6 +230,7 @@ def _dated_holdings(
     if reference is None:
         return comparisons, marked
     marked["broker_comparison"] = compare_holdings(marked, reference)
+    marked["broker_comparison"]["quantity_counts"] = dict(Counter(row.status for row in comparisons))
     reference["reconstruction"] = marked
     return comparisons, reference
 
@@ -307,6 +309,8 @@ def main() -> None:
     basis.add_argument("--settled-positions", action="store_true")
     basis.add_argument("--trade-date-positions", action="store_true")
     parser.add_argument("--positions-reference", type=Path)
+    parser.add_argument("--coverage-only", action="store_true",
+                        help="Print aggregate evidence counts only. A mapping and prices are optional.")
     parser.add_argument("--security-map", type=Path, help="CSV mapping broker symbols to listings for this period.")
     parser.add_argument("--historical-closes", type=Path, help="CSV of dated as-traded closes with source and currency.")
     parser.add_argument("--valuation", action="store_true",
@@ -339,7 +343,8 @@ def main() -> None:
     parser.add_argument("--cash-statement", type=Path,
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
-    if bool(args.security_map) != bool(args.historical_closes):
+    use_history = bool(args.coverage_only or args.historical_closes)
+    if (args.historical_closes and not args.security_map) or (args.security_map and not use_history):
         parser.error("Use --security-map and --historical-closes together.")
     if (args.money_weighted_return or args.time_weighted_return) and args.period_start is None:
         parser.error("A return calculation requires --period-start.")
@@ -347,14 +352,14 @@ def main() -> None:
         parser.error("Interim references require --time-weighted-return.")
     if args.start_positions and not args.period_start:
         parser.error("--start-positions requires --period-start.")
-    if args.period_start and not (args.start_positions or args.historical_closes):
+    if args.period_start and not (args.start_positions or use_history):
         parser.error("Supply --start-positions or historical closes for the opening date.")
     if args.start_cash_statement and not args.period_start:
         parser.error("--start-cash-statement requires --period-start.")
     if args.period_start and (not args.as_of or args.period_start >= args.as_of):
         parser.error("--period-start must precede an explicit --as-of date.")
-    needs_valuation = bool(args.valuation or args.allocation or args.period_start or args.historical_closes)
-    has_holdings = bool(args.positions_reference or args.historical_closes)
+    needs_valuation = bool(args.valuation or args.allocation or args.period_start or use_history)
+    has_holdings = bool(args.positions_reference or use_history)
     if needs_valuation and not (has_holdings and args.settled_positions):
         parser.error("Valuation requires --settled-positions and a positions reference or historical closes.")
     if bool(args.observed_cash) != bool(args.observed_on):
@@ -366,7 +371,7 @@ def main() -> None:
         observed_cash = _cash_amounts(args.observed_cash)
         interim_files = _interim_files(args.interim_positions, args.period_start, args.as_of)
         interim_statements = _interim_files(args.interim_cash_statement, args.period_start, args.as_of)
-        if not args.historical_closes and interim_statements.keys() - interim_files.keys():
+        if not use_history and interim_statements.keys() - interim_files.keys():
             raise ValueError("An interim cash statement requires positions for the same date.")
     except ValueError as error:
         parser.error(str(error))
@@ -388,6 +393,8 @@ def main() -> None:
         for path in args.csv:
             ledger.import_csv(path)
     except (OSError, ValueError) as error:
+        if args.coverage_only:
+            parser.exit(2, "Coverage unavailable: account inputs could not be read or validated.\n")
         parser.exit(2, f"Import failed: {error}\n")
     as_of = args.as_of or max(row.settlement_date for row in ledger.transactions)
     overlaps = ledger.overlap_groups()
@@ -405,6 +412,9 @@ def main() -> None:
             "excluded": [asdict(source) for source in sources if source in exclude],
         }
     elif overlaps:
+        if args.coverage_only:
+            print(json.dumps({"status": "review_required", "ambiguous_groups": len(overlaps)}), file=sys.stderr)
+            parser.exit(2)
         groups = []
         for row, sources in overlaps.items():
             event = asdict(row)
@@ -416,7 +426,7 @@ def main() -> None:
         parser.exit(2)
     cash = ledger.cash_summary(
         as_of, opening=opening_cash, statement=statement.balances if statement else None,
-        prior_statement=start_statement if args.historical_closes else None,
+        prior_statement=start_statement if use_history else None,
     )
     report = {
         "scope": asdict(ledger.scope),
@@ -470,7 +480,11 @@ def main() -> None:
                 read_position_quantities(args.opening_positions) if args.opening_positions else {}
             )
             lookup_usd_cad = cache(partial(lookup_rate, args.fx_db))
-            history = HistoricalCloses.read(args.security_map, args.historical_closes) if args.historical_closes else None
+            history = None
+            if args.security_map:
+                history = HistoricalCloses.read(args.security_map, args.historical_closes)
+            elif args.coverage_only:
+                history = HistoricalCloses({}, {}, None, None)
             comparisons, closing_value = _dated_holdings(
                 ledger, args.positions_reference, as_of, opening_positions, settled=args.settled_positions,
                 with_values=needs_valuation, cash=cash, statement=statement, lookup_usd_cad=lookup_usd_cad,
@@ -487,6 +501,8 @@ def main() -> None:
                         interim_files, interim_statements, lookup_usd_cad, history, start_statement,
                     ))
         except (OSError, ValueError, sqlite3.Error) as error:
+            if args.coverage_only:
+                parser.exit(2, "Coverage unavailable: reconciliation inputs could not be read or validated.\n")
             parser.exit(2, f"Reconciliation failed: {error}\n")
         if args.positions_reference:
             report["positions_reconciliation"] = {
@@ -495,7 +511,7 @@ def main() -> None:
                 "counts": dict(Counter(row.status for row in comparisons)),
                 "positions": [asdict(row) for row in comparisons],
             }
-    print(json.dumps(report, default=str, indent=2))
+    print(json.dumps(coverage_summary(report) if args.coverage_only else report, default=str, indent=2))
 
 
 if __name__ == "__main__":
