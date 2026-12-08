@@ -1,0 +1,2 @@
+owner,broker,account,symbol,effective_date,new_units,old_units,cash_in_lieu,evidence
+demo,scotia_itrade,fictional,DEMO-US,2020-08-31,4,1,none,Fictional account confirmation using Apple's published split date

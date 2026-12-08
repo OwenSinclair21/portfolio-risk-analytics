@@ -3,9 +3,10 @@
 from collections import Counter
 from collections.abc import Callable, Iterator
 import csv
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from io import StringIO
 from pathlib import Path
 
 from portfolio_analytics.fx import FxObservation
@@ -27,8 +28,10 @@ class Close:
     source_line: int
 
 
-def _rows(path: Path, columns: str) -> Iterator[tuple[int, dict[str, str]]]:
-    with path.open(encoding="utf-8-sig", newline="") as file:
+def _rows(path: Path, columns: str, content: bytes | None = None) -> Iterator[tuple[int, dict[str, str]]]:
+    source = (path.open(encoding="utf-8-sig", newline="") if content is None
+              else StringIO(content.decode("utf-8-sig"), newline=""))
+    with source as file:
         reader = csv.DictReader(file, strict=True)
         expected = columns.split()
         try:
@@ -48,12 +51,34 @@ def _listing(row: dict, location: str) -> Listing:
     return Listing(row["venue"], row["ticker"], row["currency"])
 
 
+def read_closes(path: Path, content: bytes | None = None) -> dict[tuple[date, Listing], Close]:
+    closes = {}
+    for line, row in _rows(path, "date venue ticker currency close price_basis source", content):
+        location = f"{path.name} line {line}"
+        if row["price_basis"] != "as_traded_close":
+            raise ValueError(f"{location}: expected as_traded_close pricing.")
+        try:
+            day = date.fromisoformat(row["date"])
+            price = Decimal(row["close"])
+        except (ValueError, InvalidOperation) as error:
+            raise ValueError(f"{location}: invalid date or close.") from error
+        if day.isoformat() != row["date"] or not price.is_finite() or price <= 0:
+            raise ValueError(f"{location}: expected YYYY-MM-DD and a positive finite close.")
+        key = (day, _listing(row, location))
+        if key in closes:
+            raise ValueError(f"{location}: duplicate close for this listing and date.")
+        closes[key] = Close(price, row["source"], line)
+    return closes
+
+
 @dataclass
 class HistoricalCloses:
     mappings: dict[tuple[str, str], Listing]
     closes: dict[tuple[date, Listing], Close]
     mapping_file: str | None
     price_file: str | None
+    snapshots: dict[str, dict] = field(default_factory=dict)
+    snapshot_rows: dict[tuple[date, Listing], dict[str, int]] = field(default_factory=dict)
 
     @classmethod
     def read(cls, mapping_path: Path, price_path: Path | None) -> "HistoricalCloses":
@@ -65,25 +90,8 @@ class HistoricalCloses:
                 raise ValueError(f"{location}: ambiguous listing for broker symbol.")
             mappings[key] = _listing(row, location)
 
-        closes = {}
-        if price_path is None:
-            return cls(mappings, closes, mapping_path.name, None)
-        for line, row in _rows(price_path, "date venue ticker currency close price_basis source"):
-            location = f"{price_path.name} line {line}"
-            if row["price_basis"] != "as_traded_close":
-                raise ValueError(f"{location}: expected as_traded_close pricing.")
-            try:
-                day = date.fromisoformat(row["date"])
-                price = Decimal(row["close"])
-            except (ValueError, InvalidOperation) as error:
-                raise ValueError(f"{location}: invalid date or close.") from error
-            if day.isoformat() != row["date"] or not price.is_finite() or price <= 0:
-                raise ValueError(f"{location}: expected YYYY-MM-DD and a positive finite close.")
-            key = (day, _listing(row, location))
-            if key in closes:
-                raise ValueError(f"{location}: duplicate close for this listing and date.")
-            closes[key] = Close(price, row["source"], line)
-        return cls(mappings, closes, mapping_path.name, price_path.name)
+        return cls(mappings, read_closes(price_path) if price_path else {}, mapping_path.name,
+                   price_path.name if price_path else None)
 
     def mark_positions(self, broker: str, day: date, quantities: dict[str, Decimal]):
         positions = {}
@@ -103,6 +111,8 @@ class HistoricalCloses:
                 "close_date": day if close else None,
                 "issue": None if close else ("missing_close" if listing else "missing_listing_mapping"),
             }
+            if (day, listing) in self.snapshot_rows:
+                evidence[symbol]["snapshot_rows"] = self.snapshot_rows[day, listing]
         return positions, evidence
 
 
@@ -130,6 +140,8 @@ def reconstruct_settled_snapshot(
             row["split_quantity_change"] = roll.split_changes[symbol]
     if roll.split_events:
         value["confirmed_splits"] = roll.split_events
+    if history.snapshots:
+        value["price_snapshots"] = history.snapshots
     return value
 
 

@@ -17,6 +17,7 @@ import sys
 
 from portfolio_analytics.allocation import allocation_report
 from portfolio_analytics.distributions import distribution_report
+from portfolio_analytics.eodhd import snapshot_history
 from portfolio_analytics.fx import DEFAULT_DB, FxObservation, lookup_rate
 from portfolio_analytics.historical_valuation import HistoricalCloses, compare_holdings, reconstruct_settled_snapshot
 from portfolio_analytics.ledger import (
@@ -314,7 +315,10 @@ def main() -> None:
     parser.add_argument("--coverage-only", action="store_true",
                         help="Print aggregate evidence counts only. A mapping and prices are optional.")
     parser.add_argument("--security-map", type=Path, help="CSV mapping broker symbols to listings for this period.")
-    parser.add_argument("--historical-closes", type=Path, help="CSV of dated as-traded closes with source and currency.")
+    price_input = parser.add_mutually_exclusive_group()
+    price_input.add_argument("--historical-closes", type=Path, help="CSV of dated as-traded closes with source and currency.")
+    price_input.add_argument("--price-snapshot", type=Path, action="append",
+                             help="Verify and use a local EODHD snapshot directory. Repeat for more listings or dates.")
     parser.add_argument("--valuation", action="store_true",
                         help="Value a dated settled holdings reference and reconstructed cash in CAD.")
     parser.add_argument("--allocation", action="store_true",
@@ -345,9 +349,10 @@ def main() -> None:
     parser.add_argument("--cash-statement", type=Path,
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
-    use_history = bool(args.coverage_only or args.historical_closes)
-    if (args.historical_closes and not args.security_map) or (args.security_map and not use_history):
-        parser.error("Use --security-map and --historical-closes together.")
+    prices_supplied = bool(args.historical_closes or args.price_snapshot)
+    use_history = bool(args.coverage_only or prices_supplied)
+    if (prices_supplied and not args.security_map) or (args.security_map and not use_history):
+        parser.error("Use --security-map with --historical-closes or --price-snapshot.")
     if (args.money_weighted_return or args.time_weighted_return) and args.period_start is None:
         parser.error("A return calculation requires --period-start.")
     if (args.interim_positions or args.interim_cash_statement) and not args.time_weighted_return:
@@ -494,7 +499,9 @@ def main() -> None:
                 }
             lookup_usd_cad = cache(partial(lookup_rate, args.fx_db))
             history = None
-            if args.security_map:
+            if args.price_snapshot:
+                history = snapshot_history(args.security_map, args.price_snapshot)
+            elif args.security_map:
                 history = HistoricalCloses.read(args.security_map, args.historical_closes)
             elif args.coverage_only:
                 history = HistoricalCloses({}, {}, None, None)

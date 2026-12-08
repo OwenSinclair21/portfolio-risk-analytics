@@ -2,6 +2,12 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-07 · Verified snapshots in account performance
+
+- **Delivered.** Connected downloaded price revisions directly to the importer. A run can select several snapshots. Agreeing overlaps retain every source line, and conflicting closes require an explicit selection. The calculation consumes the same in-memory bytes that passed verification. [Loader](../src/portfolio_analytics/eodhd.py)
+- **Verified.** The full suite passed **197 tests**. A fictional account holding one pre-split Apple share closed August 28, 2020 at CAD 653.84. Four shares closed August 31 at CAD 673.18. Public closes and each date's Bank of Canada USD/CAD observation yielded a **2.9570% CAD period return**. The offline replay reproduced the result with the same price snapshot and FX cache. [Demo](../examples/public_split_replay.py) · [Tests](../tests/test_eodhd.py)
+- **Next.** Build dated portfolio history for dashboard and analyst consumption, retaining visible gaps when prices, cash or FX are unavailable.
+
 ## 2026-12-07 · Confirmed settled share splits
 
 - **Delivered.** Account-scoped split confirmations now feed the same settled unit calculation used for broker reconciliation, allocation and returns. Reports show the evidence reference, source row, ratio and unit change separately from trades. [Ledger](../src/portfolio_analytics/ledger.py) · [Example confirmation](../tests/fixtures/splits/confirmed.csv)

@@ -480,6 +480,21 @@ CSV to `--historical-closes`. Each snapshot describes the bars returned. Check
 each required valuation date before calculating a return. The provider's raw
 daily close uses the share units traded on that date. [EODHD methodology](https://eodhd.com/help/methodology)
 
+### Replay public prices in a fictional account
+
+```powershell
+.\.venv\Scripts\python.exe .\examples\public_split_replay.py --download-public
+```
+
+This uses fictional account activity, Apple's confirmed split date, public demo
+closing prices and a separate Bank of Canada observation for each required USD
+valuation. To repeat offline, use `--snapshot PATH` on the example in place of
+`--download-public` and keep the local FX cache. The importer accepts repeated
+`--price-snapshot DIR` arguments alongside a reviewed security map. It verifies
+the downloaded bytes and normalized closes, records each snapshot ID and row,
+and rejects conflicting prices for a listing and date. FX uses the latest local
+revision for its observation date and reports its retrieval time.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions

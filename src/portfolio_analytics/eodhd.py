@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from portfolio_analytics.historical_valuation import Listing
+from portfolio_analytics.historical_valuation import HistoricalCloses, Listing, read_closes
 
 
 ROOT = Path("data/prices/eodhd")
@@ -62,7 +62,7 @@ def _snapshot_id(request: str, payload: bytes) -> str:
     return sha256(request.encode("ascii") + b"\x00" + payload).hexdigest()
 
 
-def verify(folder: Path) -> dict:
+def _verified_prices(folder: Path) -> tuple[dict, bytes]:
     """Reproduce the normalized CSV from the archived provider bytes."""
     manifest = json.loads((folder / "manifest.json").read_bytes())
     try:
@@ -71,7 +71,9 @@ def verify(folder: Path) -> dict:
         request = _request(symbol, start, end)
         payload = (folder / "response.json").read_bytes()
         prices = _normalized(payload, symbol, start, end)
+        retrieved = datetime.fromisoformat(manifest["retrieved_utc"])
         valid = (manifest["schema_version"] == 1 and manifest["request"] == request
+                 and retrieved.utcoffset() == timezone.utc.utcoffset(None)
                  and manifest["snapshot_id"] == folder.name == _snapshot_id(request, payload)
                  and manifest["response_sha256"] == sha256(payload).hexdigest()
                  and manifest["closes_sha256"] == sha256(prices).hexdigest()
@@ -81,7 +83,28 @@ def verify(folder: Path) -> dict:
         raise ValueError("Incomplete price snapshot manifest.") from error
     if not valid:
         raise ValueError("Price snapshot failed content verification.")
+    return manifest, prices
+
+
+def verify(folder: Path) -> dict:
+    manifest, _ = _verified_prices(folder)
     return manifest
+
+
+def snapshot_history(mapping: Path, folders: list[Path]) -> HistoricalCloses:
+    """Load only verified bytes. Preserve every agreeing source for overlapping dates."""
+    history = HistoricalCloses.read(mapping, None)
+    for folder in sorted(set(folders), key=lambda p: (p.name, str(p))):
+        manifest, payload = _verified_prices(folder)
+        identifier = manifest["snapshot_id"]
+        history.snapshots[identifier] = manifest
+        for key, close in read_closes(folder / "closes.csv", payload).items():
+            previous = history.closes.setdefault(key, close)
+            if previous.price != close.price:
+                day, listing = key
+                raise ValueError(f"Conflicting snapshot closes for {listing.ticker} on {day}. Select one revision.")
+            history.snapshot_rows.setdefault(key, {})[identifier] = close.source_line
+    return history
 
 
 def sync(root: Path, symbol: str, start: date, end: date) -> Path:
