@@ -517,6 +517,34 @@ deposit or withdrawal date leaves the linked interval percentage blank. A
 separate Modified Dietz estimate can use complete endpoints and flows. Conflicting
 intermediate evidence withholds the affected return and estimate.
 
+### Observed account drawdown
+
+Add `--drawdown` to the same settled period command. It includes the performance
+history and tracks how far one unit of invested capital fell from its highest
+observed level. Each supported interval grows that unit by `1 + return_pct / 100`.
+A withdrawal at an unchanged price can lower your balance while leaving that unit
+unchanged.
+
+Run the fictional case from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe .\examples\drawdown_demo.py
+```
+
+The largest observed decline is 20% from January 15 to 16. January 12 had a
+deposit and no valuation, so the January 9 peak cannot be linked to January 16.
+The demo runs a second time with fictional January 12 holdings. That evidence
+connects the two stretches and reveals a 27.27% decline from January 9 to 16.
+
+In the JSON report, `worst_observed` identifies the deepest decline within any
+supported stretch. Percentages are signed. A stretch with no decline reports
+zero and has no peak/trough pair. Exact ties retain the earliest occurrence.
+`full_period_max_drawdown_pct` requires a connected chain spanning both requested
+endpoints. It is measured at supported closes. A supported Friday–Monday link
+adds one observation on Monday, and any intermediate price movement is unknown.
+`breaks` explains rejected links and `unvalued_calendar_days` counts missing
+valuations, including weekends.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions

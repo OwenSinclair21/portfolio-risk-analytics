@@ -110,7 +110,7 @@ def test_unvalued_interior_deposit_keeps_interval_dates_and_only_the_estimate(hi
 def test_contradictory_intervening_evidence_blocks_linking_across_that_date(history, tmp_path):
     statement = tmp_path / "interim.csv"
     statement.write_text((LAST / "cash-2024-01-09.csv").read_text().replace("2024-01-09", "2024-01-10"))
-    report = history(*PRICES, "--performance-history", "--time-weighted-return", "--money-weighted-return",
+    report = history(*PRICES, "--drawdown", "--time-weighted-return", "--money-weighted-return",
                      "--interim-positions", "2024-01-10", FIRST / "positions.csv",
                      "--interim-cash-statement", "2024-01-10", statement, end="2024-01-12")
     series = report["daily_history"]
@@ -120,6 +120,10 @@ def test_contradictory_intervening_evidence_blocks_linking_across_that_date(hist
     assert first["status"] == "calculated" and last["status"] == "review_required"
     assert last["return_pct"] is last["modified_dietz_estimate"] is last["investment_gain_loss_cad"] is None
     assert "2024-01-10:statement_mismatch:CAD" in last["issues"]
+    risk = report["drawdown"]
+    assert risk["status"] == "partial" and risk["full_period_max_drawdown_pct"] is None
+    assert risk["breaks"][0]["status"] == "review_required" and risk["breaks"][0]["issues"] == last["issues"]
+    assert risk["worst_observed"]["end"] == "2024-01-09"
 
 
 def test_performance_series_with_zero_or_one_supported_date_has_no_interval(history):

@@ -1,0 +1,7 @@
+date,venue,ticker,currency,close,price_basis,source
+2024-01-08,XTSE,DEMO-A,CAD,100,as_traded_close,fictional daily closes
+2024-01-09,XTSE,DEMO-A,CAD,112,as_traded_close,fictional daily closes
+2024-01-10,XTSE,DEMO-A,CAD,98.8,as_traded_close,fictional daily closes
+2024-01-11,XTSE,DEMO-A,CAD,98.8,as_traded_close,fictional daily closes
+2024-01-15,XTSE,DEMO-A,CAD,100,as_traded_close,fictional daily closes
+2024-01-16,XTSE,DEMO-A,CAD,76,as_traded_close,fictional daily closes

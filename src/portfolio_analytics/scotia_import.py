@@ -18,6 +18,7 @@ import sys
 from portfolio_analytics.allocation import allocation_report
 from portfolio_analytics.daily_history import calendar_dates, daily_history, performance_interval
 from portfolio_analytics.distributions import distribution_report
+from portfolio_analytics.drawdown import observed_drawdown
 from portfolio_analytics.eodhd import snapshot_history
 from portfolio_analytics.fx import DEFAULT_DB, FxObservation, lookup_rate
 from portfolio_analytics.historical_valuation import HistoricalCloses, compare_holdings, reconstruct_settled_snapshot
@@ -321,6 +322,8 @@ def _performance_reports(args, ledger, closing_value, opening_positions, opening
             args.period_start, args.as_of, value_on, scope=asdict(ledger.scope),
             latest_settlement=last_settlement, interval_on=interval_on,
         )
+        if args.drawdown:
+            result["drawdown"] = observed_drawdown(result["daily_history"])
     if history:
         result["historical_valuations"] = [
             {"as_of": value["as_of"], "selected_basis": value["valuation_basis"],
@@ -367,6 +370,8 @@ def main() -> None:
                         help="Show a settled account value or an evidence gap for every calendar date in the period.")
     parser.add_argument("--performance-history", action="store_true",
                         help="Include daily history and returns between supported values, labeled with actual dates.")
+    parser.add_argument("--drawdown", action="store_true",
+                        help="Include performance history and the worst observed peak-to-trough loss in covered periods.")
     parser.add_argument("--interim-positions", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
                         help="Settled holdings on an intermediate date. Repeat for additional dates.")
     parser.add_argument("--interim-cash-statement", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
@@ -387,6 +392,7 @@ def main() -> None:
     parser.add_argument("--cash-statement", type=Path,
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
+    args.performance_history = args.performance_history or args.drawdown
     args.daily_history = args.daily_history or args.performance_history
     prices_supplied = bool(args.historical_closes or args.price_snapshot)
     use_history = bool(args.daily_history or args.coverage_only or prices_supplied)

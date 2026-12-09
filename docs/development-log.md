@@ -2,6 +2,13 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-09 · Observed personal-account drawdown
+
+- **Delivered.** The settled-period importer accepts `--drawdown`. The shared risk calculation follows a unit of capital through successive time-weighted returns and measures its percentage fall from its running high. It reports each connected stretch, the worst observed decline with dates, and any break that limits the full-period result. [Calculation](../src/portfolio_analytics/drawdown.py)
+- **Decision.** Report the worst observed decline even with partial coverage. A full-period maximum requires a connected chain from the selected start to end. A separately estimated return cannot bridge a break. The calculation measures losses at supported closes, including the endpoints of eligible multi-day intervals.
+- **Verified.** The full suite passed **223 tests**. In a fictional CAD account, a withdrawal of 100 at an unchanged price produced a 0% interval return. A missing deposit-day valuation left two observed declines of 10% and 20%. Supplying the dated holdings connected the earlier peak to the later trough and revealed a 27.27% full-period decline. Tests also cover a complete loss, flat performance, missing endpoints, contradictory evidence and aggregate-only output. [Tests](../tests/test_drawdown.py) · [Runnable demo](../examples/drawdown_demo.py)
+- **Next.** Agree on the return frequency and observation window for personal-account volatility, then test the annualized figure and its coverage rules against independently calculated examples.
+
 ## 2026-12-09 · Performance between supported valuations
 
 - **Delivered.** Added dated returns between successive supported valuations. Each interval exposes its calendar length, source of external flows, dollar gain, return, annualized equivalent and any missing valuation dates. A missing intermediate flow-day value can support a separately labeled estimate. [Calculation](../src/portfolio_analytics/daily_history.py)
