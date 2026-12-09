@@ -16,7 +16,7 @@ import sqlite3
 import sys
 
 from portfolio_analytics.allocation import allocation_report
-from portfolio_analytics.daily_history import calendar_dates, daily_history
+from portfolio_analytics.daily_history import calendar_dates, daily_history, performance_interval
 from portfolio_analytics.distributions import distribution_report
 from portfolio_analytics.eodhd import snapshot_history
 from portfolio_analytics.fx import DEFAULT_DB, FxObservation, lookup_rate
@@ -26,12 +26,12 @@ from portfolio_analytics.ledger import (
     SourceRow, SplitReviewRequired, Transaction, ZERO,
 )
 from portfolio_analytics.money_weighted import money_weighted_report
-from portfolio_analytics.period_change import period_change_report
+from portfolio_analytics.period_change import period_change_report, valuation_endpoint
 from portfolio_analytics.statements import CashStatement, read_cash_statement
 from portfolio_analytics.splits import read_confirmations
 from portfolio_analytics.time_weighted import time_weighted_report
 from portfolio_analytics.valuation import ReportedPosition, value_settled_snapshot
-from portfolio_analytics.valuation_coverage import coverage_summary, summarize_valuations
+from portfolio_analytics.valuation_coverage import coverage_summary, endpoint_coverage, summarize_valuations
 
 
 COLUMNS = (
@@ -272,7 +272,23 @@ def _performance_reports(args, ledger, closing_value, opening_positions, opening
         evidence = read_cash_statement(interim_statements[day], ledger.scope, day) if day in interim_statements else None
         return dated_value(day, interim_files.get(day), evidence)
 
-    whole = period_change_report(ledger, opening, closing_value, lookup_usd_cad=lookup_usd_cad)
+    conflicts = {}
+    if args.daily_history:
+        for day in sorted(interim_files.keys() | interim_statements.keys()):
+            known[day] = value_on(day)
+            check = endpoint_coverage(valuation_endpoint(known[day]))
+            conflicts[day] = [issue for issue in check["issues"] if not issue.startswith("missing_")]
+
+    def reviewed_period(first, last):
+        period = period_change_report(ledger, first, last, lookup_usd_cad=lookup_usd_cad)
+        evidence_issues = [f"{day}:{issue}" for day, issues in conflicts.items()
+                           if first["as_of"] < day < last["as_of"] for issue in issues]
+        if evidence_issues:
+            period["issues"].extend(evidence_issues)
+            period.update(status="review_required", investment_gain_loss_cad=None)
+        return period
+
+    whole = reviewed_period(opening, closing_value)
     result = {"period_change": whole}
     values = [opening, closing_value]
     if args.money_weighted_return:
@@ -290,8 +306,7 @@ def _performance_reports(args, ledger, closing_value, opening_positions, opening
                 known[day] = value_on(day)
                 values.append(known[day])
             values.append(closing_value)
-            periods = [period_change_report(ledger, first, last, lookup_usd_cad=lookup_usd_cad)
-                       for first, last in zip(values, values[1:])]
+            periods = [reviewed_period(first, last) for first, last in zip(values, values[1:])]
         twr = time_weighted_report(whole, periods)
         twr["unused_nonflow_dates"] = sorted(interim_files.keys() - flow_days)
         result["time_weighted_return"] = twr
@@ -301,8 +316,11 @@ def _performance_reports(args, ledger, closing_value, opening_positions, opening
     elif args.daily_history:
         last_settlement = max((row.settlement_date for _, row in ledger.reviewed_rows() if row.settlement_date <= args.as_of),
                               default=None)
-        result["daily_history"] = daily_history(args.period_start, args.as_of, value_on,
-                                                scope=asdict(ledger.scope), latest_settlement=last_settlement)
+        interval_on = partial(performance_interval, ledger, lookup_usd_cad=lookup_usd_cad) if args.performance_history else None
+        result["daily_history"] = daily_history(
+            args.period_start, args.as_of, value_on, scope=asdict(ledger.scope),
+            latest_settlement=last_settlement, interval_on=interval_on,
+        )
     if history:
         result["historical_valuations"] = [
             {"as_of": value["as_of"], "selected_basis": value["valuation_basis"],
@@ -347,6 +365,8 @@ def main() -> None:
                         help="Link returns between dated settled valuations and list missing external-flow dates.")
     parser.add_argument("--daily-history", action="store_true",
                         help="Show a settled account value or an evidence gap for every calendar date in the period.")
+    parser.add_argument("--performance-history", action="store_true",
+                        help="Include daily history and returns between supported values, labeled with actual dates.")
     parser.add_argument("--interim-positions", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
                         help="Settled holdings on an intermediate date. Repeat for additional dates.")
     parser.add_argument("--interim-cash-statement", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
@@ -367,6 +387,7 @@ def main() -> None:
     parser.add_argument("--cash-statement", type=Path,
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
+    args.daily_history = args.daily_history or args.performance_history
     prices_supplied = bool(args.historical_closes or args.price_snapshot)
     use_history = bool(args.daily_history or args.coverage_only or prices_supplied)
     if (prices_supplied and not args.security_map) or (args.security_map and not use_history):

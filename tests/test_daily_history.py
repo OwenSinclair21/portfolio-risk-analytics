@@ -1,5 +1,6 @@
 from copy import deepcopy
 from datetime import date
+from decimal import Decimal
 import json
 from pathlib import Path
 import sys
@@ -76,6 +77,54 @@ def test_daily_cash_evidence_names_the_independently_unsupported_currency(histor
     assert first["cash_evidence"]["CAD"]["source"] == "calculated"
     assert first["cash_evidence"]["USD"]["source"] == "unknown"
     assert data["last_supported_date"] is None
+
+
+def test_actual_intervals_remove_closing_flows_and_chain_to_period_return(history):
+    report = history(*PRICES, "--time-weighted-return", "--performance-history", end="2024-01-12")
+    first, last = report["daily_history"]["performance_intervals"]
+    assert first["return_pct"] == "1.00" and first["net_external_flow_cad"] == "500"
+    assert last["start"] == "2024-01-09" and last["end"] == "2024-01-12" and last["calendar_days"] == 3
+    assert last["gap_dates"] == ["2024-01-10", "2024-01-11"] and not last["missing_flow_valuation_dates"]
+    assert last["external_flows"][0]["type"] == "withdrawal" and last["net_external_flow_cad"] == "-200"
+    linked = (1 + Decimal(first["return_pct"]) / 100) * (1 + Decimal(last["return_pct"]) / 100)
+    assert abs((linked - 1) * 100 - Decimal(report["time_weighted_return"]["period_return_pct"])) < Decimal("1e-24")
+
+
+def test_unvalued_interior_deposit_keeps_interval_dates_and_only_the_estimate(history, tmp_path):
+    import csv
+    prices = tmp_path / "without-deposit-day.csv"
+    with (LAST / "closes.csv").open() as source, prices.open("w", newline="") as out:
+        writer = csv.writer(out)
+        writer.writerows(row for row in csv.reader(source) if row[0] != "2024-01-09")
+    series = history("--security-map", LAST / "security-map.csv", "--historical-closes", prices,
+                     "--performance-history")["daily_history"]
+    interval, = series["performance_intervals"]
+    assert (interval["start"], interval["end"]) == ("2024-01-08", "2024-01-12")
+    assert interval["status"] == "incomplete" and interval["return_pct"] is None
+    assert interval["missing_flow_valuation_dates"] == ["2024-01-09"] and interval["annualized_equivalent_pct"] is None
+    estimate = interval["modified_dietz_estimate"]
+    assert estimate["status"] == "estimated" and round(Decimal(estimate["period_return_pct"]), 4) == Decimal("1.8313")
+    assert series["days"][-1]["status"] == "gap"
+
+
+def test_contradictory_intervening_evidence_blocks_linking_across_that_date(history, tmp_path):
+    statement = tmp_path / "interim.csv"
+    statement.write_text((LAST / "cash-2024-01-09.csv").read_text().replace("2024-01-09", "2024-01-10"))
+    report = history(*PRICES, "--performance-history", "--time-weighted-return", "--money-weighted-return",
+                     "--interim-positions", "2024-01-10", FIRST / "positions.csv",
+                     "--interim-cash-statement", "2024-01-10", statement, end="2024-01-12")
+    series = report["daily_history"]
+    assert report["period_change"]["investment_gain_loss_cad"] is None
+    assert report["time_weighted_return"]["period_return_pct"] is report["money_weighted_return"]["period_return_pct"] is None
+    first, last = series["performance_intervals"]
+    assert first["status"] == "calculated" and last["status"] == "review_required"
+    assert last["return_pct"] is last["modified_dietz_estimate"] is last["investment_gain_loss_cad"] is None
+    assert "2024-01-10:statement_mismatch:CAD" in last["issues"]
+
+
+def test_performance_series_with_zero_or_one_supported_date_has_no_interval(history):
+    assert history("--performance-history")["daily_history"]["performance_intervals"] == []
+    assert history(*PRICES, "--performance-history", start="2024-01-12")["daily_history"]["performance_intervals"] == []
 
 
 def test_cash_only_period_can_be_supported_without_a_close(history):

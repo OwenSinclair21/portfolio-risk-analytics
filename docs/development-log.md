@@ -2,6 +2,12 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-09 · Performance between supported valuations
+
+- **Delivered.** Added dated returns between successive supported valuations. Each interval exposes its calendar length, source of external flows, dollar gain, return, annualized equivalent and any missing valuation dates. A missing intermediate flow-day value can support a separately labeled estimate. [Calculation](../src/portfolio_analytics/daily_history.py)
+- **Verified.** The full suite passed **209 tests**. The public split replay measured **2.9570% over three calendar days** from Friday to Monday. Synthetic tests show a deposit and withdrawal affecting separate intervals, a missing deposit-day close allowing only an estimate, and a contradictory non-flow-day cash statement withholding the interval and full-period results. [Tests](../tests/test_daily_history.py)
+- **Next.** Measure observed drawdown from the supported return series and preserve breaks in its coverage.
+
 ## 2026-12-09 · Calendar-day account history
 
 - **Delivered.** Added settled CAD values and evidence gaps for every calendar date. The last supported date is independent of the most recent supplied settlement. A row records the selected holdings source, price snapshot IDs, dated FX and the evidence behind each currency's cash. [History](../src/portfolio_analytics/daily_history.py)

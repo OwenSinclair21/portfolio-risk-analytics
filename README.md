@@ -509,6 +509,14 @@ Friday and Monday with two weekend gaps.
 Combine `--daily-history` with `--coverage-only` for counts across all requested
 dates. Amounts, dates, account identifiers and symbols stay out of this output.
 
+Use `--performance-history` to add returns from each supported value to the
+next. Each interval carries both dates, elapsed calendar days, dated external
+flows, evidence gaps and the period and annualized percentages. In the fictional
+split replay the 2.9570% return spans Friday to Monday. A missing close on a
+deposit or withdrawal date leaves the linked interval percentage blank. A
+separate Modified Dietz estimate can use complete endpoints and flows. Conflicting
+intermediate evidence withholds the affected return and estimate.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions

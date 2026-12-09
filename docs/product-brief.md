@@ -29,6 +29,8 @@ For the latest tested milestone, supporting evidence and open work, read the [de
 
 - The daily CAD account history covers every calendar date in a selected period. It reports each day's evidence, explicit valuation gaps and the last supported date. Aggregate mode counts coverage across that same calendar. [Calculation](../src/portfolio_analytics/daily_history.py)
 
+- The performance history measures returns over actual supported intervals. End-of-day deposits and withdrawals use the same linked-return calculation as the period report. Missing flow-day valuations and contradictory intermediate evidence are visible.
+
 ## Portfolio X-Ray
 
 The main differentiator is company, sector, and country exposure across direct holdings and nested ETFs. Resolve securities to stable identifiers and source dated constituent snapshots from issuers where coverage and licensing permit. Multiply the portfolio weight by each constituent weight along a path, then sum contributions by underlying company. A 20% portfolio allocation through a fund that holds 50% in a second fund with 10% in a company contributes 1 percentage point to that company. Preserve each path, its component weights, source dates, and unresolved exposure. Detect cycles and count each allocation once.

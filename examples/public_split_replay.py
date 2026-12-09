@@ -29,7 +29,7 @@ def main() -> None:
         "--owner", "demo", "--account", "fictional", "--assume-zero-opening", "--settled-positions",
         "--opening-cash", "CAD=0", "--opening-cash", "USD=0", "--period-start", str(first), "--as-of", str(last),
         "--security-map", str(fixture / "listings.csv"), "--price-snapshot", str(folder), "--fx-db", str(args.fx_db),
-        "--confirmed-splits", str(fixture / "splits.csv"), "--time-weighted-return", "--daily-history",
+        "--confirmed-splits", str(fixture / "splits.csv"), "--time-weighted-return", "--performance-history",
     ]
     completed = subprocess.run(args_cli, stdout=subprocess.PIPE, text=True)
     if completed.returncode:
@@ -55,6 +55,9 @@ def main() -> None:
                  else "gap (" + ", ".join(day["issues"]) + ")")
         print(f"  {day['date']}   {label}")
     print(f"Last supported value date   {history['last_supported_date']}")
+    for part in history["performance_intervals"]:
+        percent = f"{Decimal(part['return_pct']):.4f}%" if part["return_pct"] is not None else part["status"]
+        print(f"Actual interval   {part['start']} to {part['end']} ({part['calendar_days']} calendar days)   {percent}")
     print(f"Verified price snapshot   {folder}")
 
 
