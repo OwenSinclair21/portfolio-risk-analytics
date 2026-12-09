@@ -495,6 +495,20 @@ the downloaded bytes and normalized closes, records each snapshot ID and row,
 and rejects conflicting prices for a listing and date. FX uses the latest local
 revision for its observation date and reports its retrieval time.
 
+### Daily account values and evidence gaps
+
+Add `--daily-history` to a settled period report. Each calendar date has a CAD
+value or a gap with its cause. A dated broker holdings reference takes precedence
+for its day. Each row identifies the holdings source, the evidence for CAD and
+USD cash, and any exchange rate or price snapshots used. The last supported
+valuation date and the latest supplied settlement date are separate fields.
+A cash-only CAD account can have a supported weekend value. An account holding
+an ETF needs that date's close. The public split replay above demonstrates a
+Friday and Monday with two weekend gaps.
+
+Combine `--daily-history` with `--coverage-only` for counts across all requested
+dates. Amounts, dates, account identifiers and symbols stay out of this output.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions

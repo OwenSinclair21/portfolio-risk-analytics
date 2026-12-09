@@ -16,6 +16,7 @@ import sqlite3
 import sys
 
 from portfolio_analytics.allocation import allocation_report
+from portfolio_analytics.daily_history import calendar_dates, daily_history
 from portfolio_analytics.distributions import distribution_report
 from portfolio_analytics.eodhd import snapshot_history
 from portfolio_analytics.fx import DEFAULT_DB, FxObservation, lookup_rate
@@ -30,7 +31,7 @@ from portfolio_analytics.statements import CashStatement, read_cash_statement
 from portfolio_analytics.splits import read_confirmations
 from portfolio_analytics.time_weighted import time_weighted_report
 from portfolio_analytics.valuation import ReportedPosition, value_settled_snapshot
-from portfolio_analytics.valuation_coverage import coverage_summary
+from portfolio_analytics.valuation_coverage import coverage_summary, summarize_valuations
 
 
 COLUMNS = (
@@ -263,6 +264,14 @@ def _performance_reports(args, ledger, closing_value, opening_positions, opening
         return value
 
     opening = dated_value(args.period_start, args.start_positions, start_statement)
+    known = {args.period_start: opening, args.as_of: closing_value}
+
+    def value_on(day):
+        if day in known:
+            return known[day]
+        evidence = read_cash_statement(interim_statements[day], ledger.scope, day) if day in interim_statements else None
+        return dated_value(day, interim_files.get(day), evidence)
+
     whole = period_change_report(ledger, opening, closing_value, lookup_usd_cad=lookup_usd_cad)
     result = {"period_change": whole}
     values = [opening, closing_value]
@@ -271,22 +280,29 @@ def _performance_reports(args, ledger, closing_value, opening_positions, opening
     if args.time_weighted_return:
         flow_days = {flow["settlement_date"] for flow in whole["external_flows"]}
         interior = flow_days - {args.as_of}
-        if interim_statements.keys() - (interior | interim_files.keys()):
+        if not args.daily_history and interim_statements.keys() - (interior | interim_files.keys()):
             raise ValueError("An interim cash statement needs a flow date or dated positions.")
         supplied_flow_days = sorted(interior if history else interim_files.keys() & interior)
         periods = None
         if supplied_flow_days:
             values = [opening]
             for day in supplied_flow_days:
-                evidence = (read_cash_statement(interim_statements[day], ledger.scope, day)
-                            if day in interim_statements else None)
-                values.append(dated_value(day, interim_files.get(day), evidence))
+                known[day] = value_on(day)
+                values.append(known[day])
             values.append(closing_value)
             periods = [period_change_report(ledger, first, last, lookup_usd_cad=lookup_usd_cad)
                        for first, last in zip(values, values[1:])]
         twr = time_weighted_report(whole, periods)
         twr["unused_nonflow_dates"] = sorted(interim_files.keys() - flow_days)
         result["time_weighted_return"] = twr
+    if args.daily_history and args.coverage_only:
+        days = calendar_dates(args.period_start, args.as_of)
+        result["daily_coverage_summary"] = summarize_valuations((value_on(day) for day in days), daily=True)
+    elif args.daily_history:
+        last_settlement = max((row.settlement_date for _, row in ledger.reviewed_rows() if row.settlement_date <= args.as_of),
+                              default=None)
+        result["daily_history"] = daily_history(args.period_start, args.as_of, value_on,
+                                                scope=asdict(ledger.scope), latest_settlement=last_settlement)
     if history:
         result["historical_valuations"] = [
             {"as_of": value["as_of"], "selected_basis": value["valuation_basis"],
@@ -329,6 +345,8 @@ def main() -> None:
                         help="Show the selected period's money-weighted return and its annualized equivalent.")
     parser.add_argument("--time-weighted-return", action="store_true",
                         help="Link returns between dated settled valuations and list missing external-flow dates.")
+    parser.add_argument("--daily-history", action="store_true",
+                        help="Show a settled account value or an evidence gap for every calendar date in the period.")
     parser.add_argument("--interim-positions", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
                         help="Settled holdings on an intermediate date. Repeat for additional dates.")
     parser.add_argument("--interim-cash-statement", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
@@ -350,13 +368,15 @@ def main() -> None:
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
     prices_supplied = bool(args.historical_closes or args.price_snapshot)
-    use_history = bool(args.coverage_only or prices_supplied)
+    use_history = bool(args.daily_history or args.coverage_only or prices_supplied)
     if (prices_supplied and not args.security_map) or (args.security_map and not use_history):
         parser.error("Use --security-map with --historical-closes or --price-snapshot.")
     if (args.money_weighted_return or args.time_weighted_return) and args.period_start is None:
         parser.error("A return calculation requires --period-start.")
-    if (args.interim_positions or args.interim_cash_statement) and not args.time_weighted_return:
-        parser.error("Interim references require --time-weighted-return.")
+    if args.daily_history and args.period_start is None:
+        parser.error("--daily-history requires --period-start.")
+    if (args.interim_positions or args.interim_cash_statement) and not (args.time_weighted_return or args.daily_history):
+        parser.error("Interim references require --time-weighted-return or --daily-history.")
     if args.start_positions and not args.period_start:
         parser.error("--start-positions requires --period-start.")
     if args.period_start and not (args.start_positions or use_history):
@@ -503,7 +523,7 @@ def main() -> None:
                 history = snapshot_history(args.security_map, args.price_snapshot)
             elif args.security_map:
                 history = HistoricalCloses.read(args.security_map, args.historical_closes)
-            elif args.coverage_only:
+            elif use_history:
                 history = HistoricalCloses({}, {}, None, None)
             comparisons, closing_value = _dated_holdings(
                 ledger, args.positions_reference, as_of, opening_positions, settled=args.settled_positions,

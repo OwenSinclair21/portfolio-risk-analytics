@@ -2,6 +2,13 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-09 · Calendar-day account history
+
+- **Delivered.** Added settled CAD values and evidence gaps for every calendar date. The last supported date is independent of the most recent supplied settlement. A row records the selected holdings source, price snapshot IDs, dated FX and the evidence behind each currency's cash. [History](../src/portfolio_analytics/daily_history.py)
+- **Verified.** The full suite passed **205 tests**. The offline fictional Apple replay reproduced CAD 653.84 on Friday, August 28, 2020 and CAD 673.18 on Monday, August 31. Both weekend rows carried the missing-close reason. Tests also cover a cash-only weekend, a contradictory broker cash statement, no supported dates and account isolation. [Demo](../examples/public_split_replay.py) · [Tests](../tests/test_daily_history.py)
+- **Corrected during review.** The aggregate mode originally counted endpoint holdings alongside status counts for the full calendar. Its dates, security observations and statuses now cover the same period.
+- **Next.** Explain the return between supported observations using the actual interval dates and settled external cash flows.
+
 ## 2026-12-07 · Verified snapshots in account performance
 
 - **Delivered.** Connected downloaded price revisions directly to the importer. A run can select several snapshots. Agreeing overlaps retain every source line, and conflicting closes require an explicit selection. The calculation consumes the same in-memory bytes that passed verification. [Loader](../src/portfolio_analytics/eodhd.py)

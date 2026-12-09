@@ -9,7 +9,7 @@ from portfolio_analytics.fx import FxObservation, exact_rate
 from portfolio_analytics.ledger import AccountLedger, CURRENCIES, ZERO
 
 
-def _endpoint(valuation: dict) -> dict:
+def valuation_endpoint(valuation: dict) -> dict:
     snapshot = valuation["account_snapshot"]
     return {
         "as_of": valuation["as_of"], "value_cad": snapshot["value_cad"],
@@ -30,7 +30,7 @@ def period_change_report(
     scope = asdict(ledger.scope)
     if any(v["scope"] != scope for v in (opening_valuation, closing_valuation)):
         raise ValueError("Both snapshots must belong to this ledger's owner, broker and account.")
-    opening, closing = _endpoint(opening_valuation), _endpoint(closing_valuation)
+    opening, closing = valuation_endpoint(opening_valuation), valuation_endpoint(closing_valuation)
     start, end = opening["as_of"], closing["as_of"]
     if start >= end:
         raise ValueError("The opening snapshot must precede the closing snapshot.")

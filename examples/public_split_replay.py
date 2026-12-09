@@ -29,7 +29,7 @@ def main() -> None:
         "--owner", "demo", "--account", "fictional", "--assume-zero-opening", "--settled-positions",
         "--opening-cash", "CAD=0", "--opening-cash", "USD=0", "--period-start", str(first), "--as-of", str(last),
         "--security-map", str(fixture / "listings.csv"), "--price-snapshot", str(folder), "--fx-db", str(args.fx_db),
-        "--confirmed-splits", str(fixture / "splits.csv"), "--time-weighted-return",
+        "--confirmed-splits", str(fixture / "splits.csv"), "--time-weighted-return", "--daily-history",
     ]
     completed = subprocess.run(args_cli, stdout=subprocess.PIPE, text=True)
     if completed.returncode:
@@ -48,6 +48,13 @@ def main() -> None:
               f"at {value['fx_observation']['cad_per_usd']} CAD/USD = CAD {cad:.2f}")
     print(f"Period time-weighted return in CAD   {Decimal(twr['period_return_pct']):.4f}%")
     print(f"Annualized equivalent (365 days)   {Decimal(twr['annualized_equivalent_pct']):,.2f}%")
+    history = report["daily_history"]
+    print("Daily CAD history")
+    for day in history["days"]:
+        label = (f"CAD {Decimal(day['value_cad']):.2f}" if day["status"] == "available"
+                 else "gap (" + ", ".join(day["issues"]) + ")")
+        print(f"  {day['date']}   {label}")
+    print(f"Last supported value date   {history['last_supported_date']}")
     print(f"Verified price snapshot   {folder}")
 
 

@@ -27,6 +27,8 @@ For the latest tested milestone, supporting evidence and open work, read the [de
 - A confirmed whole-unit split or reverse split updates settled positions before effective-day trades and flows through reconciliation, valuation and returns. Fractions, cash in lieu and crossing unsettled trades require review. [Synthetic demo](../examples/split_demo.py)
 - Valuations can consume several verified public price snapshots offline. Every covered holding links its price to the snapshot ID and row. Conflicting revisions require selection. [Public-data replay with a fictional account](../examples/public_split_replay.py)
 
+- The daily CAD account history covers every calendar date in a selected period. It reports each day's evidence, explicit valuation gaps and the last supported date. Aggregate mode counts coverage across that same calendar. [Calculation](../src/portfolio_analytics/daily_history.py)
+
 ## Portfolio X-Ray
 
 The main differentiator is company, sector, and country exposure across direct holdings and nested ETFs. Resolve securities to stable identifiers and source dated constituent snapshots from issuers where coverage and licensing permit. Multiply the portfolio weight by each constituent weight along a path, then sum contributions by underlying company. A 20% portfolio allocation through a fund that holds 50% in a second fund with 10% in a company contributes 1 percentage point to that company. Preserve each path, its component weights, source dates, and unresolved exposure. Detect cycles and count each allocation once.

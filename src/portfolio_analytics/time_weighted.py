@@ -3,20 +3,7 @@
 from collections import defaultdict
 from decimal import Decimal, DecimalException, localcontext
 
-
-def _coverage(endpoint: dict) -> dict:
-    issues = list(endpoint["issues"])
-    for currency, cash in endpoint["cash"].items():
-        if cash["reconciliation_status"] == "statement_mismatch":
-            issues.append(f"statement_mismatch:{currency}")
-    return {
-        "date": endpoint["as_of"], "value_cad": endpoint["value_cad"],
-        "status": "unusable" if issues or endpoint["value_cad"] is None else "available",
-        "positions_source": endpoint["positions_source"], "cash_basis": endpoint["cash_basis"],
-        "valuation_basis": endpoint.get("valuation_basis", "broker_reference"),
-        "cash_statement": endpoint["cash_statement"], "fx_observation": endpoint["fx_observation"],
-        "issues": issues,
-    }
+from portfolio_analytics.valuation_coverage import endpoint_coverage
 
 
 def _annualized(growth: Decimal, days: int, issues: list[str]) -> Decimal | None:
@@ -74,7 +61,7 @@ def time_weighted_report(whole: dict, periods: list[dict] | None = None) -> dict
     start = whole["opening"]["as_of"]
     end = whole["closing"]["as_of"]
     previous = whole["opening"]
-    coverage = {start: _coverage(previous)}
+    coverage = {start: endpoint_coverage(previous)}
     intervals = []
     missing_dates = []
     issues = []
@@ -88,7 +75,7 @@ def time_weighted_report(whole: dict, periods: list[dict] | None = None) -> dict
             if period["scope"] != scope or opening != previous or first >= last:
                 raise ValueError("Expected consecutive valuations of the same account.")
             previous = closing
-            coverage[last] = _coverage(closing)
+            coverage[last] = endpoint_coverage(closing)
             flows = defaultdict(list)
             for flow in period["external_flows"]:
                 day = flow["settlement_date"]
