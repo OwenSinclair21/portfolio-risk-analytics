@@ -32,7 +32,8 @@ For the latest tested milestone, supporting evidence and open work, read the [de
 - The performance history measures returns over actual supported intervals. End-of-day deposits and withdrawals use the same linked-return calculation as the period report. Missing flow-day valuations and contradictory intermediate evidence are visible.
 - Personal-account risk reporting measures drawdown at supported closes. It identifies the worst observed decline and its peak and trough dates across covered stretches. The selected period has a maximum only when its returns connect both endpoints. [Fictional replay](../examples/drawdown_demo.py)
 - Trailing CAD volatility uses 60 consecutive Toronto session returns adjusted for external flows and discloses gaps. [Volatility replay](../examples/volatility_demo.py)
-- A local CAD total-return benchmark can be compared with the account over exact selected endpoints. The result exposes the two percentages, their difference in percentage points, missing dates and source rows. Benchmark-relative risk on matching sessions is planned. [Comparison replay](../examples/benchmark_demo.py)
+- A local CAD total-return benchmark can be compared with the account over exact selected endpoints. The result exposes the two percentages, their difference in percentage points, missing dates and source rows. [Comparison replay](../examples/benchmark_demo.py)
+- The backend also compares account and benchmark volatility and measures tracking error from 60 paired Toronto session returns. The report explains any gaps in the paired sample independently of the selected-period comparison. [Risk replay](../examples/benchmark_risk_demo.py)
 
 ## Portfolio X-Ray
 

@@ -312,9 +312,6 @@ def _performance_reports(args, ledger, closing_value, opening_positions, opening
         twr = time_weighted_report(whole, periods)
         twr["unused_nonflow_dates"] = sorted(interim_files.keys() - flow_days)
         result["time_weighted_return"] = twr
-        if args.benchmark and not args.coverage_only:
-            series = BenchmarkSeries.read(args.benchmark)
-            result["benchmark_comparison"] = benchmark_comparison(twr, series)
     if args.daily_history and args.coverage_only:
         days = calendar_dates(args.period_start, args.as_of)
         result["daily_coverage_summary"] = summarize_valuations((value_on(day) for day in days), daily=True)
@@ -328,10 +325,15 @@ def _performance_reports(args, ledger, closing_value, opening_positions, opening
         )
         if args.drawdown:
             result["drawdown"] = observed_drawdown(result["daily_history"])
+        series = BenchmarkSeries.read(args.benchmark) if args.benchmark else None
+        if series is not None:
+            result["benchmark_comparison"] = benchmark_comparison(result["time_weighted_return"], series)
         if args.volatility:
-            from portfolio_analytics.volatility import trailing_volatility
+            from portfolio_analytics.volatility import benchmark_risk, trailing_volatility
 
             result["volatility"] = trailing_volatility(result["daily_history"])
+            if series is not None:
+                result["benchmark_risk"] = benchmark_risk(result["volatility"], series)
     if history:
         result["historical_valuations"] = [
             {"as_of": value["as_of"], "selected_basis": value["valuation_basis"],
@@ -382,7 +384,8 @@ def main() -> None:
                         help="Include performance history and the worst observed peak-to-trough loss in covered periods.")
     parser.add_argument("--volatility", action="store_true",
                         help="Measure annualized CAD volatility from the last 60 consecutive Toronto session returns.")
-    parser.add_argument("--benchmark", type=Path, help="Compare the period return with one local CAD total-return index CSV.")
+    parser.add_argument("--benchmark", type=Path,
+                        help="Compare with a local CAD total-return index. Add --volatility for 60-session tracking error.")
     parser.add_argument("--interim-positions", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
                         help="Settled holdings on an intermediate date. Repeat for additional dates.")
     parser.add_argument("--interim-cash-statement", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),

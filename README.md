@@ -585,6 +585,27 @@ invested capital that the account calculation skipped.
 .\.venv\Scripts\python.exe .\examples\benchmark_demo.py
 ```
 
+### Benchmark-relative risk
+
+Use `--volatility --benchmark PATH` together to measure how closely the account
+followed its benchmark over the last 60 Toronto sessions. Each row pairs the
+account and index returns for the same opening and closing dates. Subtract the
+index return from the account return to get the active return in percentage
+points. Tracking error is the sample standard deviation of those 60 differences
+multiplied by the square root of 252. The two annualized volatilities describe
+how much each series varied on that same sample.
+
+```powershell
+.\.venv\Scripts\python.exe .\examples\benchmark_risk_demo.py
+```
+
+In the fictional demo, the first session returned 1.00% for the account and
+0.60% for the index, giving an active return of 0.40 percentage points.
+Removing one interior index level leaves the full-period difference calculable
+from its endpoints. The paired risk fields are blank and the report identifies
+the two affected session returns. The separate account volatility remains
+available when its own 60 returns are supported.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions

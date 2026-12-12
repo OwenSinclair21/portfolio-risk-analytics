@@ -2,6 +2,12 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-11 · Paired benchmark risk
+
+- **Delivered.** A combined volatility and benchmark request now shows both annualized volatilities and tracking error on the same 60 Toronto session returns. Each paired return traces to its dates and index observations. Unavailable pairs retain missing valuations and failed account links. [Calculation](../src/portfolio_analytics/volatility.py)
+- **Verified.** The full suite passed **256 tests**. In the fictional demo the account had 15.93% annualized volatility, its CAD benchmark had 7.76%, and the annualized spread of their daily return differences was 8.17 percentage points. Tests independently calculate the sample variance with exact fractions, verify zero tracking error for matching returns and test opposite returns. Removing a single interior index level left 58 pairs while preserving the −6 percentage-point period difference. [Tests](../tests/test_benchmark.py) · [Demo](../examples/benchmark_risk_demo.py)
+- **Next proposed milestone.** Expose a fictional account's existing performance and risk calculations through one read-only API report, including its scope, dates, sources and gaps. Real benchmark sourcing, authenticated account access and issuer constituents for Portfolio X-Ray remain open.
+
 ## 2026-12-11 · Same-period benchmark performance
 
 - **Delivered.** Added local import of a user-chosen CAD total-return series and an exact-date comparison with account time-weighted performance. Each benchmark result records its source, input hash, levels and CSV lines. A missing endpoint, unsupported account return or excluded uninvested interval leaves the difference unavailable. [Calculation](../src/portfolio_analytics/benchmark.py)
