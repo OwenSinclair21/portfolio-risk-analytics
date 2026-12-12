@@ -324,6 +324,10 @@ def _performance_reports(args, ledger, closing_value, opening_positions, opening
         )
         if args.drawdown:
             result["drawdown"] = observed_drawdown(result["daily_history"])
+        if args.volatility:
+            from portfolio_analytics.volatility import trailing_volatility
+
+            result["volatility"] = trailing_volatility(result["daily_history"])
     if history:
         result["historical_valuations"] = [
             {"as_of": value["as_of"], "selected_basis": value["valuation_basis"],
@@ -372,6 +376,8 @@ def main() -> None:
                         help="Include daily history and returns between supported values, labeled with actual dates.")
     parser.add_argument("--drawdown", action="store_true",
                         help="Include performance history and the worst observed peak-to-trough loss in covered periods.")
+    parser.add_argument("--volatility", action="store_true",
+                        help="Measure annualized CAD volatility from the last 60 consecutive Toronto session returns.")
     parser.add_argument("--interim-positions", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
                         help="Settled holdings on an intermediate date. Repeat for additional dates.")
     parser.add_argument("--interim-cash-statement", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
@@ -392,7 +398,7 @@ def main() -> None:
     parser.add_argument("--cash-statement", type=Path,
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
-    args.performance_history = args.performance_history or args.drawdown
+    args.performance_history = args.performance_history or args.drawdown or args.volatility
     args.daily_history = args.daily_history or args.performance_history
     prices_supplied = bool(args.historical_closes or args.price_snapshot)
     use_history = bool(args.daily_history or args.coverage_only or prices_supplied)

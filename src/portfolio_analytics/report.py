@@ -7,11 +7,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from portfolio_analytics.market_data import expected_sessions
 from portfolio_analytics.prices import daily_returns
-
-
-TRADING_DAYS = 252
+from portfolio_analytics.trading_calendar import TRADING_DAYS, expected_sessions
 
 
 def asset_statistics(

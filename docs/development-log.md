@@ -2,6 +2,12 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-11 · Trailing account volatility
+
+- **Delivered.** The settled report measures session and annualized volatility from precisely 60 consecutive Toronto close-to-close time-weighted returns. The output records source intervals, session dates, missing valuations and blocked links. [Calculation](../src/portfolio_analytics/volatility.py)
+- **Verified.** The full suite passed **231 tests**. Alternating fictional CAD 100 and 101 closes yielded 1.0034% session volatility and 15.93% annualized. The closing CAD 500 deposit was removed from performance. One missing interior close left 58 usable returns. Tests independently check the sample variance and include cash-only weekends, a holiday, mixed-length intervals and a missing weekend flow valuation. [Tests](../tests/test_volatility.py) · [Demo](../examples/volatility_demo.py)
+- **Next.** The approved benchmark design uses a local CAD total-return series, comparable period returns and a percentage-point difference, followed by 60-session volatility and tracking error.
+
 ## 2026-12-09 · Observed personal-account drawdown
 
 - **Delivered.** The settled-period importer accepts `--drawdown`. The shared risk calculation follows a unit of capital through successive time-weighted returns and measures its percentage fall from its running high. It reports each connected stretch, the worst observed decline with dates, and any break that limits the full-period result. [Calculation](../src/portfolio_analytics/drawdown.py)

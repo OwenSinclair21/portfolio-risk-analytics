@@ -5,24 +5,17 @@ from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
 
-import exchange_calendars as xcals
 import pandas as pd
 import yfinance as yf
 
 from portfolio_analytics.prices import validate_prices
+from portfolio_analytics.trading_calendar import expected_sessions
 
 
 SYMBOLS = ("VFV.TO", "XIC.TO", "XEF.TO", "XEC.TO", "XBB.TO")
 START = "2014-01-01"
 END_EXCLUSIVE = "2023-01-01"
 SNAPSHOT_ROOT = Path("data/snapshots")
-
-
-def expected_sessions(start: str, end_exclusive: str) -> pd.DatetimeIndex:
-    """Return Toronto trading dates in the half-open interval [start, end)."""
-    calendar = xcals.get_calendar("XTSE")
-    last_day = pd.Timestamp(end_exclusive) - pd.Timedelta(days=1)
-    return calendar.sessions_in_range(start, last_day).tz_localize(None)
 
 
 def fetch_adjusted_prices(

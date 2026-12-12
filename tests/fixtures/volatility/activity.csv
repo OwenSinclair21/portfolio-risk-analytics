@@ -1,0 +1,4 @@
+Description,Symbol,Transaction date,Settlement date,Account Currency,Activity,Quantity,Currency of Price,Price,Settlement amount
+Synthetic initial funding,,2024-04-01,2024-04-01,CAD,Deposit,0,CAD,0,1000
+Synthetic purchase,FUND-A,2024-04-02,2024-04-04,CAD,BUY,10,CAD,100,-1000
+Synthetic closing deposit,,2024-07-02,2024-07-02,CAD,Deposit,0,CAD,0,500

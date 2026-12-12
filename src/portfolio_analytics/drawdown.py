@@ -1,7 +1,9 @@
 """Observed peak-to-trough losses on a settled account's time-weighted return series."""
 
 from decimal import Decimal, localcontext
-from itertools import groupby, pairwise
+from itertools import groupby
+
+from portfolio_analytics.daily_history import validated_performance_intervals
 
 
 def _stretch(intervals: list[dict]) -> dict:
@@ -15,8 +17,6 @@ def _stretch(intervals: list[dict]) -> dict:
         for interval in intervals:
             end = interval["end"]
             rate = interval["return_pct"]
-            if rate is None or not rate.is_finite() or rate < -100:
-                raise ValueError("A calculated interval needs a finite return of at least -100%.")
             level *= 1 + rate / 100
             if level > high:
                 high, high_date = level, end
@@ -31,11 +31,8 @@ def _stretch(intervals: list[dict]) -> dict:
 
 def observed_drawdown(history: dict) -> dict:
     """Use calculated period percentages only. Each failed link resets the running peak."""
-    intervals = history["performance_intervals"]
+    intervals = validated_performance_intervals(history)
     observed = [row["date"] for row in history["days"] if row["status"] == "available"]
-    for link, (first, last) in zip(intervals, pairwise(observed), strict=True):
-        if (link["start"], link["end"]) != (first, last) or not history["start"] <= first < last <= history["end"]:
-            raise ValueError("Performance intervals must join consecutive observed dates in the requested period.")
 
     stretches = []
     breaks = []

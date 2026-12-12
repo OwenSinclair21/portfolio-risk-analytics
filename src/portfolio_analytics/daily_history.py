@@ -3,12 +3,28 @@
 from collections import Counter
 from collections.abc import Callable, Iterator
 from datetime import date, timedelta
+from decimal import Decimal
+from itertools import pairwise
 
 from portfolio_analytics.fx import FxObservation
 from portfolio_analytics.ledger import AccountLedger
 from portfolio_analytics.period_change import period_change_report, valuation_endpoint
 from portfolio_analytics.time_weighted import time_weighted_report
 from portfolio_analytics.valuation_coverage import endpoint_coverage
+
+
+def validated_performance_intervals(history: dict) -> list[dict]:
+    """Check that the return series follows the same observed closes as the daily history."""
+    intervals = history["performance_intervals"]
+    observed = (row["date"] for row in history["days"] if row["status"] == "available")
+    for link, (first, last) in zip(intervals, pairwise(observed), strict=True):
+        if (link["start"], link["end"]) != (first, last) or not history["start"] <= first < last <= history["end"]:
+            raise ValueError("Performance intervals must join consecutive observed dates in the requested period.")
+        if link["status"] == "calculated":
+            rate = link["return_pct"]
+            if not isinstance(rate, Decimal) or not rate.is_finite() or rate < -100:
+                raise ValueError("A calculated interval needs a finite return of at least -100%.")
+    return intervals
 
 
 def calendar_dates(start: date, end: date) -> Iterator[date]:

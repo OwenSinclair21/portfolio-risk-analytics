@@ -545,6 +545,26 @@ adds one observation on Monday, and any intermediate price movement is unknown.
 `breaks` explains rejected links and `unvalued_calendar_days` counts missing
 valuations, including weekends.
 
+### Trailing account volatility
+
+Add `--volatility` to a settled period report to measure the variability of CAD
+time-weighted returns. The window ends on the last Toronto session on or before
+`--as-of`. Sixty daily returns require 61 supported session closes. The report
+names the required start, every missing close and each unsupported interval.
+A weekend or holiday can be part of one session-to-session return.
+
+Run the fictional account from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe .\examples\volatility_demo.py
+```
+
+Its prices alternate between CAD 100 and 101. The sample standard deviation of
+the session returns is 1.0034%. Multiplying by the square root of 252 gives
+15.93% historical annualized volatility. Removing June 12 leaves 58 supported
+returns and an unavailable volatility. The date is needed both as a closing
+value and as the next session's opening value.
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions
