@@ -2,6 +2,12 @@
 
 Current work is on `phase-2/brokerage-accounting`. The audited development backtest is on `main` at `296df15`. For a new session, use the latest entry on the active branch together with the [product brief](product-brief.md) and [collaboration instructions](../AGENTS.md).
 
+## 2026-12-11 · Same-period benchmark performance
+
+- **Delivered.** Added local import of a user-chosen CAD total-return series and an exact-date comparison with account time-weighted performance. Each benchmark result records its source, input hash, levels and CSV lines. A missing endpoint, unsupported account return or excluded uninvested interval leaves the difference unavailable. [Calculation](../src/portfolio_analytics/benchmark.py)
+- **Verified.** The full suite passed **249 tests**. A fictional account with a CAD 500 closing deposit returned 0% while the index moved from 1,000 to 1,060. The difference was −6 percentage points. Tests cover missing endpoints, estimated account returns, rebased or mixed series labels, invalid levels, duplicate dates and aggregate-only output. [Tests](../tests/test_benchmark.py) · [Demo](../examples/benchmark_demo.py)
+- **Next.** Pair the index and the account's 60 Toronto session returns and measure both volatilities and tracking error on the common evidence.
+
 ## 2026-12-11 · Trailing account volatility
 
 - **Delivered.** The settled report measures session and annualized volatility from precisely 60 consecutive Toronto close-to-close time-weighted returns. The output records source intervals, session dates, missing valuations and blocked links. [Calculation](../src/portfolio_analytics/volatility.py)

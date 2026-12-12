@@ -1,14 +1,13 @@
 """Value settled units using explicit listing identities and dated, as-traded closes."""
 
 from collections import Counter
-from collections.abc import Callable, Iterator
-import csv
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from io import StringIO
 from pathlib import Path
 
+from portfolio_analytics.csv_inputs import required_rows
 from portfolio_analytics.fx import FxObservation
 from portfolio_analytics.ledger import AccountLedger, CashSummary, CURRENCIES, ZERO
 from portfolio_analytics.valuation import ReportedPosition, value_settled_snapshot
@@ -28,23 +27,6 @@ class Close:
     source_line: int
 
 
-def _rows(path: Path, columns: str, content: bytes | None = None) -> Iterator[tuple[int, dict[str, str]]]:
-    source = (path.open(encoding="utf-8-sig", newline="") if content is None
-              else StringIO(content.decode("utf-8-sig"), newline=""))
-    with source as file:
-        reader = csv.DictReader(file, strict=True)
-        expected = columns.split()
-        try:
-            if sorted(reader.fieldnames or []) != sorted(expected):
-                raise ValueError(f"{path.name}: expected columns {', '.join(expected)}.")
-            for row in reader:
-                if None in row or any(not (value or "").strip() for value in row.values()):
-                    raise ValueError(f"{path.name} line {reader.line_num}: expected all fields.")
-                yield reader.line_num, {key: value.strip() for key, value in row.items()}
-        except csv.Error as error:
-            raise ValueError(f"{path.name} line {reader.line_num}: {error}") from error
-
-
 def _listing(row: dict, location: str) -> Listing:
     if row["currency"] not in CURRENCIES:
         raise ValueError(f"{location}: expected CAD or USD listing currency.")
@@ -53,7 +35,7 @@ def _listing(row: dict, location: str) -> Listing:
 
 def read_closes(path: Path, content: bytes | None = None) -> dict[tuple[date, Listing], Close]:
     closes = {}
-    for line, row in _rows(path, "date venue ticker currency close price_basis source", content):
+    for line, row in required_rows(path, "date venue ticker currency close price_basis source", content):
         location = f"{path.name} line {line}"
         if row["price_basis"] != "as_traded_close":
             raise ValueError(f"{location}: expected as_traded_close pricing.")
@@ -83,7 +65,7 @@ class HistoricalCloses:
     @classmethod
     def read(cls, mapping_path: Path, price_path: Path | None) -> "HistoricalCloses":
         mappings = {}
-        for line, row in _rows(mapping_path, "broker broker_symbol venue ticker currency"):
+        for line, row in required_rows(mapping_path, "broker broker_symbol venue ticker currency"):
             location = f"{mapping_path.name} line {line}"
             key = (row["broker"], row["broker_symbol"])
             if key in mappings:

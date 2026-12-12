@@ -565,6 +565,26 @@ the session returns is 1.0034%. Multiplying by the square root of 252 gives
 returns and an unavailable volatility. The date is needed both as a closing
 value and as the next session's opening value.
 
+### Same-period benchmark performance
+
+Add `--benchmark PATH` to a settled period report. Supply a local UTF-8 CSV with
+columns `date,benchmark,currency,return_basis,level,source`. Use ISO dates, one
+consistently based series from one source, currency `CAD`, basis `total_return`
+and a positive index level for each supplied date. The source must document that
+its index includes reinvested distributions. The importer checks the declaration
+and records the file hash and the lines behind each comparison.
+[Fictional CSV](tests/fixtures/volatility/benchmark.csv)
+
+The report compares the account's time-weighted return with the index's change
+between the exact selected endpoints. Each supported result remains visible
+when the other is missing. A percentage-point difference requires comparable
+returns over the whole period. The report identifies any interval with zero
+invested capital that the account calculation skipped.
+
+```powershell
+.\.venv\Scripts\python.exe .\examples\benchmark_demo.py
+```
+
 ## Historical ETF analysis
 
 The development snapshot covers 2,258 validated Toronto trading sessions

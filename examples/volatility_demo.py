@@ -12,15 +12,19 @@ FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 PRICES = FIXTURES / "volatility" / "closes.csv"
 
 
-def report(prices: Path) -> dict:
+def account_report(prices: Path, *options: str) -> dict:
     command = [
         sys.executable, "-m", "portfolio_analytics.scotia_import", str(FIXTURES / "volatility" / "activity.csv"),
         "--owner", "demo", "--account", "tfsa", "--settled-positions", "--assume-zero-opening",
         "--opening-cash", "CAD=0", "--opening-cash", "USD=0",
         "--security-map", str(FIXTURES / "period" / "security-map.csv"), "--historical-closes", str(prices),
-        "--period-start", "2024-04-05", "--as-of", "2024-07-02", "--volatility",
+        "--period-start", "2024-04-05", "--as-of", "2024-07-02", *options,
     ]
-    return json.loads(subprocess.check_output(command, text=True))["volatility"]
+    return json.loads(subprocess.check_output(command, text=True))
+
+
+def report(prices: Path) -> dict:
+    return account_report(prices, "--volatility")["volatility"]
 
 
 def main() -> None:

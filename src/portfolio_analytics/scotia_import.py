@@ -16,6 +16,7 @@ import sqlite3
 import sys
 
 from portfolio_analytics.allocation import allocation_report
+from portfolio_analytics.benchmark import BenchmarkSeries, benchmark_comparison
 from portfolio_analytics.daily_history import calendar_dates, daily_history, performance_interval
 from portfolio_analytics.distributions import distribution_report
 from portfolio_analytics.drawdown import observed_drawdown
@@ -311,6 +312,9 @@ def _performance_reports(args, ledger, closing_value, opening_positions, opening
         twr = time_weighted_report(whole, periods)
         twr["unused_nonflow_dates"] = sorted(interim_files.keys() - flow_days)
         result["time_weighted_return"] = twr
+        if args.benchmark and not args.coverage_only:
+            series = BenchmarkSeries.read(args.benchmark)
+            result["benchmark_comparison"] = benchmark_comparison(twr, series)
     if args.daily_history and args.coverage_only:
         days = calendar_dates(args.period_start, args.as_of)
         result["daily_coverage_summary"] = summarize_valuations((value_on(day) for day in days), daily=True)
@@ -378,6 +382,7 @@ def main() -> None:
                         help="Include performance history and the worst observed peak-to-trough loss in covered periods.")
     parser.add_argument("--volatility", action="store_true",
                         help="Measure annualized CAD volatility from the last 60 consecutive Toronto session returns.")
+    parser.add_argument("--benchmark", type=Path, help="Compare the period return with one local CAD total-return index CSV.")
     parser.add_argument("--interim-positions", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
                         help="Settled holdings on an intermediate date. Repeat for additional dates.")
     parser.add_argument("--interim-cash-statement", nargs=2, action="append", default=[], metavar=("DATE", "CSV"),
@@ -399,7 +404,8 @@ def main() -> None:
                         help="Local CSV of same-account settled statement balances on --as-of.")
     args = parser.parse_args()
     args.performance_history = args.performance_history or args.drawdown or args.volatility
-    args.daily_history = args.daily_history or args.performance_history
+    args.time_weighted_return = args.time_weighted_return or bool(args.benchmark)
+    args.daily_history = args.daily_history or args.performance_history or bool(args.benchmark)
     prices_supplied = bool(args.historical_closes or args.price_snapshot)
     use_history = bool(args.daily_history or args.coverage_only or prices_supplied)
     if (prices_supplied and not args.security_map) or (args.security_map and not use_history):
